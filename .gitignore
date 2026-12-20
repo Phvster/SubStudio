@@ -6,11 +6,9 @@ __pycache__/
 
 # Dữ liệu thử, mô hình AI tải về và dự án người dùng
 samples/
-models/
+/models/
 *.substudio/
 project.db
-cache/
-exports/
 
 # Đóng gói (vòng 3)
 build/
