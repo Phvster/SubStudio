@@ -1,0 +1,323 @@
+"""Phân đoạn phụ đề: gom Word (kết quả AI) thành Cue theo SegmentationRules.
+
+Thuần Python, không phụ thuộc Qt/sqlite — test được độc lập.
+
+Thuật toán tham lam, ba bước:
+1. Gom từ (word) thành nhóm. Trước khi thêm một từ vào nhóm, ``_should_break`` quyết định có ngắt không:
+   (1) không còn xếp vừa ``max_lines`` dòng × ``max_chars_per_line`` ký tự; (2) khoảng lặng ≥ ``pause_ms``;
+   (3) vượt ``max_duration_ms``; (4) từ trước kết thúc câu và nhóm đã đủ ``min_duration_ms``.
+   Với (1) và (3) (ngắt "bắt buộc"), nếu nửa sau của nhóm có dấu phẩy/chấm phẩy thì lùi về ngắt ở đó
+   để không cắt giữa cụm từ.
+2. Ngắt dòng: tối đa ``max_lines`` dòng, ưu tiên dòng dưới dài hơn (hình kim tự tháp) và ngắt sau dấu câu.
+3. Chỉnh thời gian: kéo dài tới ``min_duration_ms`` nếu còn chỗ, giữ ``min_gap_ms`` với cue sau,
+   không chồng lấn, không vượt thời lượng video.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
+
+from app.domain.models import Cue, CueSource, Segment, SegmentationRules
+
+LOW_PROBABILITY = 0.5  # ngưỡng tạm cho needs_review (chỉnh ở Vòng 3)
+
+_SENTENCE_END = (".", "?", "!", "…", "。", "？", "！")
+_CLAUSE_END = (",", ";", ":", "，", "、")
+_TRAILING_CLOSERS = "\"'”’)]»"
+
+
+@dataclass(frozen=True)
+class _Token:
+    """Một từ kèm chỉ số segment chứa nó."""
+
+    text: str
+    start_ms: int
+    end_ms: int
+    probability: float
+    segment_idx: int
+
+
+class _Break(Enum):
+    NONE = 0
+    CHARS = 1  # (1) không xếp vừa số dòng/ký tự
+    PAUSE = 2  # (2) khoảng lặng
+    DURATION = 3  # (3) quá dài
+    SENTENCE = 4  # (4) hết câu
+
+
+def _strip_closers(text: str) -> str:
+    return text.rstrip(_TRAILING_CLOSERS)
+
+
+def _ends_sentence(text: str) -> bool:
+    return _strip_closers(text).endswith(_SENTENCE_END)
+
+
+def _ends_clause(text: str) -> bool:
+    return _strip_closers(text).endswith(_CLAUSE_END)
+
+
+# ---------------------------------------------------------------- bước 0: trải phẳng từ
+
+
+def _glue_flags(seg_text: str, words: Sequence[str]) -> list[bool]:
+    """``True`` nếu từ thứ i viết dính vào từ trước trong văn bản segment (``both`` + ``-European``).
+
+    Word đã được chuẩn hóa nên mất dấu cách đầu; dò lại vị trí từng từ trong ``seg.text`` để biết.
+    Không dò được thì coi như có dấu cách.
+    """
+    flags: list[bool] = []
+    pos = 0
+    prev_end: int | None = None
+    for w in words:
+        j = seg_text.find(w, pos)
+        if j < 0:
+            flags.append(False)
+            prev_end = None
+            continue
+        flags.append(prev_end is not None and j == prev_end)
+        pos = prev_end = j + len(w)
+    return flags
+
+
+def _tokens_from_segment(seg: Segment) -> list[_Token]:
+    if seg.words:
+        words = [w for w in seg.words if w.text]
+        tokens: list[_Token] = []
+        for w, glued in zip(words, _glue_flags(seg.text, [w.text for w in words]), strict=True):
+            if glued and tokens:  # ghép thành một đơn vị: không bao giờ ngắt cue/dòng giữa hai phần
+                prev = tokens[-1]
+                tokens[-1] = _Token(
+                    prev.text + w.text, prev.start_ms, max(prev.end_ms, w.end_ms),
+                    min(prev.probability, w.probability), prev.segment_idx,
+                )  # fmt: skip
+            else:
+                tokens.append(_Token(w.text, w.start_ms, w.end_ms, w.probability, seg.idx))
+        return tokens
+    # Dự phòng khi segment không có word timestamps: chia đều thời gian theo độ dài chữ.
+    parts = seg.text.split()
+    if not parts:
+        return []
+    total_chars = sum(len(p) for p in parts)
+    span = seg.end_ms - seg.start_ms
+    tokens = []
+    acc = 0
+    for p in parts:
+        t0 = seg.start_ms + span * acc // total_chars
+        acc += len(p)
+        t1 = seg.start_ms + span * acc // total_chars
+        tokens.append(_Token(p, t0, t1, 1.0, seg.idx))
+    return tokens
+
+
+# ---------------------------------------------------------------- bước 1: gom nhóm
+
+
+def _count_lines(words: Sequence[str], max_chars: int) -> int:
+    """Số dòng tối thiểu khi xếp tham lam (tối ưu cho bài toán số dòng). Từ dài hơn max_chars chiếm riêng 1 dòng."""
+    lines, current = 0, 0
+    for w in words:
+        if current == 0:
+            lines, current = lines + 1, len(w)
+        elif current + 1 + len(w) <= max_chars:
+            current += 1 + len(w)
+        else:
+            lines, current = lines + 1, len(w)
+    return lines
+
+
+def _fits(words: Sequence[str], rules: SegmentationRules) -> bool:
+    return _count_lines(words, rules.max_chars_per_line) <= rules.max_lines
+
+
+def _should_break(group: Sequence[_Token], token: _Token, rules: SegmentationRules) -> _Break:
+    """Có nên ngắt cue trước ``token`` không (``group`` khác rỗng)."""
+    last = group[-1]
+    if not _fits([t.text for t in group] + [token.text], rules):
+        return _Break.CHARS
+    if token.start_ms - last.end_ms >= rules.pause_ms:
+        return _Break.PAUSE
+    if token.end_ms - group[0].start_ms > rules.max_duration_ms:
+        return _Break.DURATION
+    if _ends_sentence(last.text) and last.end_ms - group[0].start_ms >= rules.min_duration_ms:
+        return _Break.SENTENCE
+    return _Break.NONE
+
+
+def _clause_split_index(group: Sequence[_Token]) -> int | None:
+    """Vị trí (độc quyền) để cắt nhóm sau dấu phẩy gần cuối nhất, nếu nằm ở nửa sau nhóm."""
+    for i in range(len(group) - 2, -1, -1):
+        if (i + 1) * 2 < len(group):
+            break
+        if _ends_clause(group[i].text):
+            return i + 1
+    return None
+
+
+def _group_tokens(tokens: Sequence[_Token], rules: SegmentationRules) -> list[list[_Token]]:
+    groups: list[list[_Token]] = []
+    group: list[_Token] = []
+    for token in tokens:
+        while group:
+            reason = _should_break(group, token, rules)
+            if reason is _Break.NONE:
+                break
+            cut = _clause_split_index(group) if reason in (_Break.CHARS, _Break.DURATION) else None
+            if cut is not None:
+                groups.append(group[:cut])
+                group = group[cut:]  # xét lại phần còn lại với token hiện tại
+            else:
+                groups.append(group)
+                group = []
+        group.append(token)
+    if group:
+        groups.append(group)
+    return groups
+
+
+# ---------------------------------------------------------------- bước 2: ngắt dòng
+
+
+def wrap_lines(words: Sequence[str], max_chars: int, max_lines: int) -> list[str]:
+    """Ngắt danh sách từ thành tối đa ``max_lines`` dòng.
+
+    Một dòng nếu vừa. Hai dòng: chọn điểm ngắt sao cho cả hai dòng ≤ max_chars, cân đối, ưu tiên dòng dưới
+    dài hơn và ngắt sau dấu câu. Nhiều hơn hai dòng: xếp tham lam.
+    """
+    words = [w for w in words if w]
+    if not words:
+        return [""]
+    one_line = " ".join(words)
+    if len(one_line) <= max_chars or max_lines == 1 or len(words) == 1:
+        return [one_line]
+    if max_lines > 2:
+        return _wrap_greedy(words, max_chars)
+
+    best: tuple[float, int] | None = None
+    for k in range(1, len(words)):
+        top, bottom = " ".join(words[:k]), " ".join(words[k:])
+        overflow = max(len(top) - max_chars, 0) + max(len(bottom) - max_chars, 0)
+        score = overflow * 1000 + abs(len(top) - len(bottom))
+        if len(top) > len(bottom):
+            score += 4  # ưu tiên dòng dưới dài hơn
+        if _ends_sentence(words[k - 1]) or _ends_clause(words[k - 1]):
+            score -= 12  # ưu tiên ngắt sau dấu câu trừ khi hai dòng lệch quá nhiều
+        if best is None or score < best[0]:
+            best = (score, k)
+    assert best is not None
+    k = best[1]
+    return [" ".join(words[:k]), " ".join(words[k:])]
+
+
+def _wrap_greedy(words: Sequence[str], max_chars: int) -> list[str]:
+    lines: list[list[str]] = []
+    for w in words:
+        if lines and len(" ".join(lines[-1] + [w])) <= max_chars:
+            lines[-1].append(w)
+        else:
+            lines.append([w])
+    return [" ".join(line) for line in lines]
+
+
+# ---------------------------------------------------------------- bước 3: thời gian
+
+
+def _adjust_timing(
+    spans: list[tuple[int, int]], rules: SegmentationRules, media_duration_ms: int | None
+) -> list[tuple[int, int]]:
+    """Ưu tiên: không chồng lấn > giữ min_gap > kéo dài tới min_duration. Luôn bảo đảm end > start."""
+    limit_media = media_duration_ms if media_duration_ms and media_duration_ms > 0 else math.inf
+    out: list[list[int]] = []
+    # Lượt 1: start tăng dần, không chồng lấn với cue trước, end > start, trong thời lượng video.
+    for start, end in spans:
+        if out:
+            start = max(start, out[-1][1])
+        if limit_media is not math.inf:
+            start = min(start, int(limit_media) - 1)
+            end = min(end, int(limit_media))
+        end = max(end, start + 1)
+        out.append([start, end])
+    # Lượt 2: kéo dài tới min_duration trong giới hạn min_gap; rút ngắn nếu khoảng cách < min_gap.
+    for i, (start, end) in enumerate(out):
+        hard = out[i + 1][0] if i + 1 < len(out) else limit_media
+        soft = hard - rules.min_gap_ms if i + 1 < len(out) else limit_media
+        target = max(end, start + rules.min_duration_ms)
+        new_end = min(target, soft)
+        if new_end <= start:  # không giữ được min_gap mà vẫn có thời lượng dương → chỉ bảo đảm không chồng lấn
+            new_end = min(max(end, start + 1), hard)
+        out[i][1] = int(new_end)
+    return [(s, e) for s, e in out]
+
+
+# ---------------------------------------------------------------- hàm chính
+
+
+def build_cues(
+    segments: Sequence[Segment],
+    rules: SegmentationRules,
+    media_duration_ms: int | None = None,
+    segment_ids: Mapping[int, int] | None = None,
+    low_probability: float = LOW_PROBABILITY,
+) -> list[Cue]:
+    """Tạo danh sách Cue từ các Segment của AI. Không sửa ``segments`` (quy ước 3).
+
+    ``segment_ids``: ánh xạ ``Segment.idx`` → id trong CSDL. Thiếu thì ``Cue.segment_id`` mang ``Segment.idx``.
+    ``Cue.segment_id`` là segment chứa từ ĐẦU TIÊN của cue (quyết định 5).
+    """
+    tokens = [t for seg in sorted(segments, key=lambda s: (s.start_ms, s.idx)) for t in _tokens_from_segment(seg)]
+    groups = _group_tokens(tokens, rules)
+    spans = _adjust_timing([(g[0].start_ms, g[-1].end_ms) for g in groups], rules, media_duration_ms)
+
+    cues: list[Cue] = []
+    for group, (start, end) in zip(groups, spans, strict=True):
+        first_seg = group[0].segment_idx
+        lines = wrap_lines([t.text for t in group], rules.max_chars_per_line, rules.max_lines)
+        cues.append(
+            Cue(
+                id=None,
+                start_ms=start,
+                end_ms=end,
+                text="\n".join(lines),
+                source=CueSource.AI,
+                segment_id=segment_ids.get(first_seg, first_seg) if segment_ids else first_seg,
+                needs_review=any(t.probability < low_probability for t in group),
+            )
+        )
+    return cues
+
+
+def count_violations(cues: Sequence[Cue], rules: SegmentationRules) -> dict[str, int]:
+    """Đếm cue vi phạm từng quy tắc — chỉ để ĐO (trước/sau phân đoạn), chưa phải ValidationService (Vòng 3)."""
+    result = {
+        "line_too_long": 0,
+        "too_many_lines": 0,
+        "too_short": 0,
+        "too_long": 0,
+        "gap_too_small": 0,
+        "overlap": 0,
+        "cps_high": 0,
+        "any": 0,
+    }
+    ordered = sorted(cues, key=lambda c: c.start_ms)
+    for i, cue in enumerate(ordered):
+        flags = {
+            "line_too_long": any(len(line) > rules.max_chars_per_line for line in cue.lines),
+            "too_many_lines": len(cue.lines) > rules.max_lines,
+            "too_short": cue.duration_ms < rules.min_duration_ms,
+            "too_long": cue.duration_ms > rules.max_duration_ms,
+            "cps_high": cue.cps > rules.max_cps,
+            "overlap": False,
+            "gap_too_small": False,
+        }
+        if i + 1 < len(ordered):
+            gap = ordered[i + 1].start_ms - cue.end_ms
+            flags["overlap"] = gap < 0
+            flags["gap_too_small"] = 0 <= gap < rules.min_gap_ms
+        for key, hit in flags.items():
+            result[key] += int(hit)
+        # cps_high chỉ để tham khảo ở Vòng 1 (quyết định 8), không tính vào "any".
+        result["any"] += int(any(hit for key, hit in flags.items() if key != "cps_high"))
+    return result

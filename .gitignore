@@ -1,0 +1,22 @@
+# Môi trường
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Dữ liệu thử, mô hình AI tải về và dự án người dùng
+samples/
+models/
+*.substudio/
+project.db
+cache/
+exports/
+
+# Đóng gói (vòng 3)
+build/
+dist/
+
+# IDE / hệ điều hành
+.vscode/
+.idea/
+Thumbs.db

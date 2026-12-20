@@ -1,0 +1,14 @@
+[project]
+name = "substudio"
+version = "0.1.0"
+description = "Ứng dụng desktop tạo và biên tập phụ đề video tự động bằng AI"
+requires-python = ">=3.11,<3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra -m 'not slow'"
+markers = [
+    "slow: test chậm (chạy mô hình thật); mặc định bị bỏ qua, chạy riêng bằng: pytest -m slow",
+    "integration: test cần ffmpeg/ffprobe trên PATH",
+]

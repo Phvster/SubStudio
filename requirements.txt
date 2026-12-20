@@ -1,0 +1,6 @@
+# Phụ thuộc trực tiếp, cố định đúng phiên bản đã cài (Python 3.12.6, Windows 11).
+# Cài: .venv\Scripts\python -m pip install -r requirements.txt
+PySide6==6.12.1
+faster-whisper==1.2.1
+numpy==2.5.5  # dùng trực tiếp để đọc WAV (không để faster-whisper giải mã bằng PyAV)
+pytest==9.2.0

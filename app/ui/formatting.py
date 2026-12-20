@@ -1,0 +1,67 @@
+"""Định dạng hiển thị trên giao diện (thuần Python, test được không cần Qt).
+
+Không dùng ``infra/subtitles/time_format`` vì UI không gọi trực tiếp infra; đây là định dạng HIỂN THỊ
+(dấu phẩy thập phân kiểu Việt), khác định dạng tệp phụ đề.
+"""
+
+from __future__ import annotations
+
+from app.domain.models import MediaFile
+
+LANGUAGE_CHOICES: list[tuple[str, str | None]] = [
+    ("Tự động", None),
+    ("Tiếng Việt", "vi"),
+    ("Tiếng Anh", "en"),
+]
+
+MODEL_CHOICES: list[tuple[str, str, int]] = [
+    # (tên, mô tả, dung lượng MB khi tải)
+    ("tiny", "nhanh nhất, kém chính xác", 75),
+    ("base", "nhanh, chính xác vừa", 142),
+    ("small", "cân bằng — khuyên dùng", 464),
+    ("medium", "chính xác nhất, chậm (~3× small)", 1500),
+]
+
+
+def format_clock(ms: int) -> str:
+    """3723004 → ``"01:02:03.004"``."""
+    ms = max(int(ms), 0)
+    h, rest = divmod(ms, 3_600_000)
+    m, rest = divmod(rest, 60_000)
+    s, mmm = divmod(rest, 1000)
+    return f"{h:02d}:{m:02d}:{s:02d}.{mmm:03d}"
+
+
+def format_seconds(ms: int) -> str:
+    """2200 → ``"2,20 s"``."""
+    return f"{ms / 1000:.2f}".replace(".", ",") + " s"
+
+
+def format_decimal(value: float, digits: int = 1) -> str:
+    """13.42 → ``"13,4"``."""
+    return f"{value:.{digits}f}".replace(".", ",")
+
+
+def format_media_duration(ms: int) -> str:
+    """41317 → ``"0:41"``; 3723004 → ``"1:02:03"``."""
+    total = max(int(ms), 0) // 1000
+    h, rest = divmod(total, 3600)
+    m, s = divmod(rest, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def media_summary(media: MediaFile) -> str:
+    """``"vietnamese.mkv — 0:41 · 1920×1080 · 60 fps · h264 / aac"``."""
+    parts = [format_media_duration(media.duration_ms)]
+    if media.width and media.height:
+        parts.append(f"{media.width}×{media.height}")
+    if media.fps:
+        parts.append(f"{format_decimal(media.fps, 2).rstrip('0').rstrip(',')} fps")
+    codecs = " / ".join(c for c in (media.video_codec, media.audio_codec or "không có âm thanh") if c)
+    parts.append(codecs)
+    return f"{media.path.name} — " + " · ".join(parts)
+
+
+def model_label(name: str, description: str, size_mb: int, downloaded: bool) -> str:
+    status = "đã có trên máy" if downloaded else f"chưa tải — cần Internet, ~{size_mb} MB"
+    return f"{name} — {description} ({status})"
