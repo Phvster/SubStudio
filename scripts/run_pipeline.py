@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT))
 from app.bootstrap import DEFAULT_MODELS_DIR, build_services  # noqa: E402
 from app.domain.errors import AppError, OperationCancelled  # noqa: E402
 from app.domain.models import Cue  # noqa: E402
-from app.infra.asr.base import DEFAULT_MODEL, SUPPORTED_MODELS  # noqa: E402
+from app.infra.asr.base import SUPPORTED_MODELS, default_model_for  # noqa: E402
 from app.infra.subtitles.time_format import format_srt  # noqa: E402
 from app.services.project_service import DB_NAME, ProjectContext  # noqa: E402
 from app.services.segmentation import count_violations  # noqa: E402
@@ -31,7 +31,8 @@ LANGUAGES = {"auto": None, "vi": "vi", "en": "en"}
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="SubStudio — chạy thử luồng tạo phụ đề qua lớp dịch vụ")
     p.add_argument("video", type=Path, help="Tệp video/âm thanh đầu vào")
-    p.add_argument("--model", default=DEFAULT_MODEL, choices=SUPPORTED_MODELS)
+    p.add_argument("--model", default=None, choices=SUPPORTED_MODELS,
+                   help="Mặc định theo ngôn ngữ: vi → large-v3-turbo, còn lại → small")  # fmt: skip
     p.add_argument("--language", default="auto", choices=sorted(LANGUAGES))
     p.add_argument("--models-dir", type=Path, default=DEFAULT_MODELS_DIR, help="Thư mục mô hình (mặc định ./models)")
     p.add_argument("--project-dir", type=Path, default=None,
@@ -46,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     args = parse_args(argv)
+    if args.model is None:
+        args.model = default_model_for(LANGUAGES[args.language])
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.WARNING,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")  # fmt: skip
 
@@ -67,9 +70,10 @@ def main(argv: list[str] | None = None) -> int:
             ctx = services.projects.open_project(project_dir)
             print(f"Mở dự án có sẵn: {project_dir}")
         else:
-            ctx = services.projects.create_project(project_dir, video.stem)
+            # B2: probe + kiểm tra âm thanh trước, rồi mới tạo thư mục dự án (đã gắn video).
+            ctx = services.projects.create_project(project_dir, video.stem, services.media.probe_for_import(video))
             print(f"Tạo dự án mới: {project_dir}")
-        media = ctx.repo.get_media() or services.media.import_media(ctx, video)
+        media = ctx.repo.get_media() or services.media.import_media(ctx, video)  # dự án cũ chưa có video
         if media.path != video:
             print(f"Lưu ý: dự án đã gắn với video {media.path}, bỏ qua {video}.")
         print(f"Video: {media.path.name} | {media.duration_ms / 1000:.1f} s | {media.width}x{media.height} @ "

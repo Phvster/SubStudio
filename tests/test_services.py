@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from app.domain.errors import AppError, OperationCancelled
-from app.domain.models import RunStatus
+from app.domain.models import Project, RunStatus, SegmentationRules
+from app.infra.storage.sqlite_repository import SqliteProjectRepository
 from app.infra.subtitles.srt_parser import read_srt
 from app.services.export_service import ExportService, safe_filename
 from app.services.media_service import MediaService
@@ -37,7 +38,7 @@ def env(vn_dir: Path, video: Path):
     probe, extractor = FakeProbe(), FakeExtractor()
     media = MediaService(probe, extractor, clock=clock)
     projects = ProjectService(clock=clock)
-    ctx = projects.create_project(vn_dir / "Dự án 1", "Dự án một")
+    ctx = projects.create_project(vn_dir / "Dự án 1", "Dự án một", media.probe_for_import(video))
     yield {"clock": clock, "probe": probe, "extractor": extractor, "media": media, "projects": projects, "ctx": ctx}
     ctx.close()
 
@@ -49,20 +50,76 @@ def _service(env, engine: FakeAsrEngine) -> TranscriptionService:
 # ---------- ProjectService ----------
 
 
-def test_create_project_layout(env) -> None:
+def test_create_project_layout(env, video: Path) -> None:
     ctx = env["ctx"]
     assert ctx.db_path.is_file() and ctx.cache_dir.is_dir() and ctx.exports_dir.is_dir()
     assert ctx.project.name == "Dự án một"
+    assert ctx.repo.get_media() is not None and ctx.repo.get_media().path == video.resolve()  # B2: không rỗng
 
 
-def test_create_project_refuses_existing_project(env) -> None:
+def test_create_project_refuses_existing_project(env, video: Path) -> None:
     with pytest.raises(AppError, match="đã chứa một dự án"):
-        env["projects"].create_project(env["ctx"].folder, "Trùng")
+        env["projects"].create_project(env["ctx"].folder, "Trùng", env["media"].probe_for_import(video))
 
 
-def test_create_project_requires_name(env, vn_dir: Path) -> None:
+def test_create_project_requires_name(env, vn_dir: Path, video: Path) -> None:
     with pytest.raises(AppError, match="tên dự án"):
-        env["projects"].create_project(vn_dir / "khác", "   ")
+        env["projects"].create_project(vn_dir / "khác", "   ", env["media"].probe_for_import(video))
+    assert not (vn_dir / "khác").exists()
+
+
+# ---------- B2: không còn dự án rỗng ----------
+
+
+def test_probe_for_import_rejects_video_without_audio(env, video: Path) -> None:
+    env["probe"].has_audio = False
+    with pytest.raises(AppError, match="không có âm thanh"):
+        env["media"].probe_for_import(video)
+
+
+def test_probe_for_import_missing_file(env, vn_dir: Path) -> None:
+    with pytest.raises(AppError, match="Không tìm thấy tệp video"):
+        env["media"].probe_for_import(vn_dir / "không có.mp4")
+    assert env["probe"].calls == 1  # chỉ lần probe của fixture; tệp thiếu không gọi ffprobe
+
+
+def test_create_project_rejects_media_without_audio(env, vn_dir: Path, video: Path) -> None:
+    env["probe"].has_audio = False
+    silent_media = env["probe"].probe(video)
+    with pytest.raises(AppError, match="không có âm thanh"):
+        env["projects"].create_project(vn_dir / "Câm", "Câm", silent_media)
+    assert not (vn_dir / "Câm").exists()  # kiểm tra trước khi tạo thư mục
+
+
+def test_create_project_failure_removes_new_folder(env, vn_dir: Path, video: Path, monkeypatch) -> None:
+    def boom(*args, **kwargs):
+        raise RuntimeError("đĩa đầy")
+
+    monkeypatch.setattr(SqliteProjectRepository, "create", boom)
+    with pytest.raises(RuntimeError):
+        env["projects"].create_project(vn_dir / "Hỏng" / "sâu", "Hỏng", env["media"].probe_for_import(video))
+    assert not (vn_dir / "Hỏng" / "sâu").exists()
+
+
+def test_create_project_failure_keeps_existing_folder_contents(env, vn_dir: Path, video: Path, monkeypatch) -> None:
+    existing = vn_dir / "Có sẵn"
+    existing.mkdir()
+    (existing / "ghi chú.txt").write_text("của người dùng", encoding="utf-8")
+    monkeypatch.setattr(SqliteProjectRepository, "create", lambda *a, **k: (_ for _ in ()).throw(RuntimeError()))
+    with pytest.raises(RuntimeError):
+        env["projects"].create_project(existing, "X", env["media"].probe_for_import(video))
+    assert sorted(p.name for p in existing.iterdir()) == ["ghi chú.txt"]
+
+
+def test_project_and_media_written_in_one_transaction(vn_dir: Path, video: Path) -> None:
+    """Lỗi khi ghi video (vi phạm CHECK duration_ms > 0) → không để lại project.db chỉ có dự án."""
+    bad = FakeProbe().probe(video)
+    object.__setattr__(bad, "duration_ms", 0)  # vượt qua kiểm tra của dataclass để chạm CHECK trong SQLite
+    db = vn_dir / "tx" / "project.db"
+    project = Project(None, "tx", 1, 1, SegmentationRules(), 1)
+    with pytest.raises(Exception):
+        SqliteProjectRepository.create(db, project, bad)
+    assert not db.exists()
 
 
 def test_open_project_by_folder_or_db_file(env) -> None:
@@ -81,53 +138,63 @@ def test_open_project_missing(env, vn_dir: Path) -> None:
 # ---------- MediaService ----------
 
 
-def test_import_media_once(env, video: Path, vn_dir: Path) -> None:
-    media = env["media"].import_media(env["ctx"], video)
-    assert env["ctx"].repo.get_media() == media
+@pytest.fixture
+def legacy_ctx(vn_dir: Path):
+    """Dự án tạo ở Vòng 1: chưa có video."""
+    folder = vn_dir / "Dự án cũ"
+    repo = SqliteProjectRepository.create(folder / "project.db", Project(None, "cũ", 1, 1, SegmentationRules(), 1))
+    from app.services.project_service import ProjectContext
+
+    ctx = ProjectContext(folder, repo)
+    yield ctx
+    ctx.close()
+
+
+def test_import_media_once(env, legacy_ctx, video: Path, vn_dir: Path) -> None:
+    media = env["media"].import_media(legacy_ctx, video)
+    assert legacy_ctx.repo.get_media() == media
     other = vn_dir / "khác.mp4"
     other.write_bytes(b"1")
     with pytest.raises(AppError, match="đã có video"):
-        env["media"].import_media(env["ctx"], other)
+        env["media"].import_media(legacy_ctx, other)
+    with pytest.raises(AppError, match="đã có video"):
+        env["media"].import_media(env["ctx"], other)  # dự án mới đã gắn video từ lúc tạo
 
 
-def test_import_media_without_audio_rejected(env, video: Path) -> None:
+def test_import_media_without_audio_rejected(env, legacy_ctx, video: Path) -> None:
     env["probe"].has_audio = False
     with pytest.raises(AppError, match="không có âm thanh"):
-        env["media"].import_media(env["ctx"], video)
-    assert env["ctx"].repo.get_media() is None
+        env["media"].import_media(legacy_ctx, video)
+    assert legacy_ctx.repo.get_media() is None
 
 
 def test_ensure_audio_uses_cache(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     p1 = env["media"].ensure_audio(env["ctx"])
     p2 = env["media"].ensure_audio(env["ctx"])
     assert p1 == p2 == env["ctx"].audio_path and env["extractor"].calls == 1
 
 
 def test_ensure_audio_source_missing(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     video.unlink()
     with pytest.raises(AppError, match="Không tìm thấy video gốc"):
         env["media"].ensure_audio(env["ctx"])
 
 
 def test_ensure_audio_source_changed(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     video.write_bytes(b"\x01" * 4096)
     with pytest.raises(AppError, match="đã bị thay đổi"):
         env["media"].ensure_audio(env["ctx"])
 
 
-def test_ensure_audio_without_media(env) -> None:
+def test_ensure_audio_without_media(env, legacy_ctx) -> None:
     with pytest.raises(AppError, match="chưa có video"):
-        env["media"].ensure_audio(env["ctx"])
+        env["media"].ensure_audio(legacy_ctx)
 
 
 # ---------- TranscriptionService ----------
 
 
 def test_transcription_success(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     engine = FakeAsrEngine(make_segments(3))
     events: list[tuple[float | None, str]] = []
 
@@ -147,7 +214,6 @@ def test_transcription_success(env, video: Path) -> None:
 
 
 def test_transcription_cancel_keeps_old_data(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     _service(env, FakeAsrEngine(make_segments(2, prefix="cũ"))).run(env["ctx"], "small", "vi")
     old = env["ctx"].repo.list_cues()
 
@@ -163,14 +229,12 @@ def test_transcription_cancel_keeps_old_data(env, video: Path) -> None:
 
 
 def test_transcription_cancel_during_extraction(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     with pytest.raises(OperationCancelled):
         _service(env, FakeAsrEngine()).run(env["ctx"], "small", "vi", should_cancel=lambda: True)
     assert env["ctx"].repo.list_runs()[0].status is RunStatus.CANCELLED
 
 
 def test_transcription_engine_failure(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     with pytest.raises(AppError, match="thất bại giữa chừng"):
         _service(env, FakeAsrEngine(make_segments(4), fail_after=2)).run(env["ctx"], "small", "vi")
     assert env["ctx"].repo.list_runs()[0].status is RunStatus.FAILED
@@ -178,7 +242,6 @@ def test_transcription_engine_failure(env, video: Path) -> None:
 
 
 def test_transcription_unexpected_error_wrapped(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
 
     class Boom(FakeAsrEngine):
         def load(self, model_name: str) -> None:
@@ -189,20 +252,18 @@ def test_transcription_unexpected_error_wrapped(env, video: Path) -> None:
     assert env["ctx"].repo.list_runs()[0].status is RunStatus.FAILED
 
 
-def test_transcription_without_media_records_nothing(env) -> None:
+def test_transcription_without_media_records_nothing(env, legacy_ctx) -> None:
     with pytest.raises(AppError, match="chưa có video"):
-        _service(env, FakeAsrEngine()).run(env["ctx"], "small", "vi")
-    assert env["ctx"].repo.list_runs() == []
+        _service(env, FakeAsrEngine()).run(legacy_ctx, "small", "vi")
+    assert legacy_ctx.repo.list_runs() == []
 
 
 def test_transcription_empty_result(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     result = _service(env, FakeAsrEngine([])).run(env["ctx"], "small", None)
     assert result.run.status is RunStatus.DONE and result.cues == []
 
 
 def test_data_survives_reopen(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     result = _service(env, FakeAsrEngine(make_segments(3))).run(env["ctx"], "small", "vi")
     folder = env["ctx"].folder
     env["ctx"].close()
@@ -216,7 +277,6 @@ def test_data_survives_reopen(env, video: Path) -> None:
 
 @pytest.mark.parametrize("fmt", ["srt", "vtt", ".SRT"])
 def test_export_default_path(env, video: Path, fmt: str) -> None:
-    env["media"].import_media(env["ctx"], video)
     result = _service(env, FakeAsrEngine(make_segments(2))).run(env["ctx"], "small", "vi")
     path = ExportService().export(env["ctx"], fmt)
     ext = fmt.lower().lstrip(".")
@@ -230,7 +290,6 @@ def test_export_default_path(env, video: Path, fmt: str) -> None:
 
 
 def test_export_custom_path(env, video: Path, vn_dir: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     _service(env, FakeAsrEngine()).run(env["ctx"], "small", "vi")
     dst = vn_dir / "nơi khác" / "kết quả.srt"
     assert ExportService().export(env["ctx"], "srt", dst) == dst and dst.is_file()
@@ -242,7 +301,6 @@ def test_export_without_cues(env) -> None:
 
 
 def test_export_unknown_format(env, video: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     _service(env, FakeAsrEngine()).run(env["ctx"], "small", "vi")
     with pytest.raises(AppError, match="chưa được hỗ trợ"):
         ExportService().export(env["ctx"], "ass")
@@ -250,7 +308,6 @@ def test_export_unknown_format(env, video: Path) -> None:
 
 @pytest.mark.skipif(os.name != "nt", reason="Quyền ghi kiểu Windows")
 def test_export_to_unwritable_location(env, video: Path, vn_dir: Path) -> None:
-    env["media"].import_media(env["ctx"], video)
     _service(env, FakeAsrEngine()).run(env["ctx"], "small", "vi")
     blocker = vn_dir / "là tệp"
     blocker.write_text("x", encoding="utf-8")
@@ -264,3 +321,46 @@ def test_export_to_unwritable_location(env, video: Path, vn_dir: Path) -> None:
 )
 def test_safe_filename(name: str, expected: str) -> None:
     assert safe_filename(name) == expected
+
+
+# ---------- Từ điển dự án (Vòng 2, A3) ----------
+
+
+def test_set_vocabulary_normalizes_and_persists(env) -> None:
+    saved = env["projects"].set_vocabulary(env["ctx"], "Rizin, Sekihara\nrizin; Akira  Shibata")
+    assert saved == ["Rizin", "Sekihara", "Akira Shibata"]
+    assert env["projects"].get_vocabulary(env["ctx"]) == saved
+
+
+def test_set_vocabulary_rejects_paragraph(env) -> None:
+    with pytest.raises(AppError, match="Từ điển không hợp lệ"):
+        env["projects"].set_vocabulary(env["ctx"], "x" * 200)
+
+
+def test_transcription_passes_vocabulary_and_records_params(env) -> None:
+    env["projects"].set_vocabulary(env["ctx"], "Rizin, Sekihara, Hamada, Akira Shibata, Chiba")
+    engine = FakeAsrEngine(make_segments(2))
+    result = _service(env, engine).run(env["ctx"], "small", "vi")
+    call = engine.transcribe_calls[0]
+    assert call["hotwords"] == "Rizin, Sekihara, Hamada, Akira Shibata, Chiba"
+    assert call["initial_prompt"] == "Rizin, Sekihara, Hamada, Akira Shibata, Chiba."
+    stored = env["ctx"].repo.list_runs()[-1].params
+    assert stored == result.run.params
+    assert stored["hotwords"] == call["hotwords"] and stored["vocabulary_mode"] == "both"
+    assert stored["vocabulary_terms"] == ["Rizin", "Sekihara", "Hamada", "Akira Shibata", "Chiba"]
+
+
+def test_transcription_hint_mode_hotwords_only(env) -> None:
+    from app.domain.vocabulary import HintMode
+
+    env["projects"].set_vocabulary(env["ctx"], "Rizin")
+    engine = FakeAsrEngine(make_segments(1))
+    _service(env, engine).run(env["ctx"], "small", "vi", hint_mode=HintMode.HOTWORDS)
+    assert engine.transcribe_calls[0]["initial_prompt"] is None and engine.transcribe_calls[0]["hotwords"] == "Rizin"
+
+
+def test_transcription_without_vocabulary_sends_no_hints(env) -> None:
+    engine = FakeAsrEngine(make_segments(1))
+    result = _service(env, engine).run(env["ctx"], "small", "vi")
+    assert engine.transcribe_calls[0]["initial_prompt"] is None and engine.transcribe_calls[0]["hotwords"] is None
+    assert "hotwords" not in result.run.params and result.run.params["vocabulary_terms"] == []

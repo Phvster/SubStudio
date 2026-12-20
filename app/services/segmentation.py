@@ -6,8 +6,8 @@ Thuật toán tham lam, ba bước:
 1. Gom từ (word) thành nhóm. Trước khi thêm một từ vào nhóm, ``_should_break`` quyết định có ngắt không:
    (1) không còn xếp vừa ``max_lines`` dòng × ``max_chars_per_line`` ký tự; (2) khoảng lặng ≥ ``pause_ms``;
    (3) vượt ``max_duration_ms``; (4) từ trước kết thúc câu và nhóm đã đủ ``min_duration_ms``.
-   Với (1) và (3) (ngắt "bắt buộc"), nếu nửa sau của nhóm có dấu phẩy/chấm phẩy thì lùi về ngắt ở đó
-   để không cắt giữa cụm từ.
+   Với (1) và (3) (ngắt "bắt buộc"), chấm điểm mọi điểm ngắt ứng viên (``_best_forced_cut``): thưởng sau dấu câu
+   và trước liên từ/giới từ; phạt nếu phần còn lại tới hết câu quá ngắn (cue mồ côi như "thuật khẩn cấp.").
 2. Ngắt dòng: tối đa ``max_lines`` dòng, ưu tiên dòng dưới dài hơn (hình kim tự tháp) và ngắt sau dấu câu.
 3. Chỉnh thời gian: kéo dài tới ``min_duration_ms`` nếu còn chỗ, giữ ``min_gap_ms`` với cue sau,
    không chồng lấn, không vượt thời lượng video.
@@ -147,35 +147,102 @@ def _should_break(group: Sequence[_Token], token: _Token, rules: SegmentationRul
     return _Break.NONE
 
 
-def _clause_split_index(group: Sequence[_Token]) -> int | None:
-    """Vị trí (độc quyền) để cắt nhóm sau dấu phẩy gần cuối nhất, nếu nằm ở nửa sau nhóm."""
-    for i in range(len(group) - 2, -1, -1):
-        if (i + 1) * 2 < len(group):
-            break
-        if _ends_clause(group[i].text):
-            return i + 1
+# Từ thường đứng ĐẦU một cụm (liên từ, giới từ): ngắt ngay TRƯỚC chúng đọc tự nhiên hơn.
+# Không đưa "đến, từ, sau, trước, theo, ra, vào" vì tiếng Việt hay dùng chúng làm bổ ngữ cho động từ ("chuyển đến").
+_BREAK_BEFORE = frozenset(
+    "và nhưng hoặc hay thì mà khi để của ở tại với cho rằng nên vì do lúc nếu tuy "
+    "and but or so because when while with to of in on at for from that which who if as".split()
+)
+
+# Trọng số chấm điểm điểm ngắt (điểm càng thấp càng tốt).
+_W_AFTER_SENTENCE = -10.0  # ngắt ngay sau dấu kết câu
+_W_AFTER_CLAUSE = -6.0  # ngắt sau dấu phẩy/chấm phẩy/hai chấm
+_W_BEFORE_FUNCTION_WORD = -3.0  # ngắt trước "và", "ở", "and"…
+_W_ORPHAN_TAIL = 8.0  # phần còn lại tới hết câu quá ngắn → sẽ thành cue mồ côi
+_W_TIGHT_GAP = 2.0  # khoảng lặng tại điểm ngắt nhỏ hơn hẳn trung bình của nhóm
+_W_WIDE_GAP = -2.0  # khoảng lặng tại điểm ngắt lớn hơn hẳn trung bình
+_W_PER_WORD_MOVED = 0.3  # mỗi từ bị đẩy sang cue sau (ưu tiên cue đầy hơn khi các yếu tố khác ngang nhau)
+_ORPHAN_MAX_WORDS = 2
+_ORPHAN_MAX_CHARS = 15
+_TAIL_LOOKAHEAD = 12  # chỉ dò dấu kết câu trong 12 từ tới
+_MIN_HEAD_SHARE = 0.4  # phần đầu (cue được chốt) phải chiếm ≥ 40 % số ký tự của nhóm
+
+
+def _tail_to_sentence_end(tokens: Sequence[_Token], start: int) -> tuple[int, int] | None:
+    """Số từ và số ký tự từ ``tokens[start]`` tới hết câu (kể cả từ có dấu kết câu).
+
+    None nếu không thấy dấu kết câu trong ``_TAIL_LOOKAHEAD`` từ (coi như phần còn lại đủ dài).
+    """
+    words, chars = 0, -1
+    for t in tokens[start : start + _TAIL_LOOKAHEAD]:
+        words, chars = words + 1, chars + 1 + len(t.text)
+        if _ends_sentence(t.text):
+            return words, chars
     return None
 
 
+def _score_cut(tokens: Sequence[_Token], group: Sequence[int], k: int, mean_gap: float) -> float:
+    """Điểm của việc chốt ``group[:k]`` thành một cue; phần ``group[k:]`` (và từ đang xét) sang cue sau."""
+    prev = tokens[group[k - 1]]
+    nxt_idx = group[k] if k < len(group) else group[-1] + 1
+    score = _W_PER_WORD_MOVED * (len(group) - k)
+    if _ends_sentence(prev.text):
+        score += _W_AFTER_SENTENCE
+    elif _ends_clause(prev.text):
+        score += _W_AFTER_CLAUSE
+    if nxt_idx < len(tokens):
+        nxt = tokens[nxt_idx]
+        if _strip_closers(nxt.text).lower().strip("\"'“‘(") in _BREAK_BEFORE:
+            score += _W_BEFORE_FUNCTION_WORD
+        if not _ends_sentence(prev.text):
+            tail = _tail_to_sentence_end(tokens, nxt_idx)
+            if tail is not None and (tail[0] <= _ORPHAN_MAX_WORDS or tail[1] <= _ORPHAN_MAX_CHARS):
+                score += _W_ORPHAN_TAIL
+        gap = nxt.start_ms - prev.end_ms
+        if mean_gap > 0 and gap < 0.5 * mean_gap:
+            score += _W_TIGHT_GAP
+        elif gap > max(2 * mean_gap, 100):
+            score += _W_WIDE_GAP
+    return score
+
+
+def _best_forced_cut(tokens: Sequence[_Token], group: Sequence[int]) -> int:
+    """Chọn điểm ngắt khi buộc phải ngắt (đầy ký tự/thời lượng). Trả về k: chốt ``group[:k]``.
+
+    Ứng viên: mọi k mà phần đầu chiếm ≥ 40 % số ký tự của nhóm (k = len(group) là ngắt ngay trước từ đang xét).
+    Bằng điểm → chọn k lớn hơn (cue đầy hơn).
+    """
+    lengths = [len(tokens[i].text) + 1 for i in group]
+    total = sum(lengths)
+    gaps = [tokens[b].start_ms - tokens[a].end_ms for a, b in zip(group, group[1:])]
+    mean_gap = sum(max(g, 0) for g in gaps) / len(gaps) if gaps else 0.0
+    best_k, best_score = len(group), math.inf
+    head = 0
+    for k in range(1, len(group) + 1):
+        head += lengths[k - 1]
+        if head < _MIN_HEAD_SHARE * total and k < len(group):
+            continue
+        score = _score_cut(tokens, group, k, mean_gap)
+        if score <= best_score:
+            best_k, best_score = k, score
+    return best_k
+
+
 def _group_tokens(tokens: Sequence[_Token], rules: SegmentationRules) -> list[list[_Token]]:
-    groups: list[list[_Token]] = []
-    group: list[_Token] = []
-    for token in tokens:
+    groups: list[list[int]] = []
+    group: list[int] = []  # chỉ số trong ``tokens``
+    for ti, token in enumerate(tokens):
         while group:
-            reason = _should_break(group, token, rules)
+            reason = _should_break([tokens[i] for i in group], token, rules)
             if reason is _Break.NONE:
                 break
-            cut = _clause_split_index(group) if reason in (_Break.CHARS, _Break.DURATION) else None
-            if cut is not None:
-                groups.append(group[:cut])
-                group = group[cut:]  # xét lại phần còn lại với token hiện tại
-            else:
-                groups.append(group)
-                group = []
-        group.append(token)
+            k = _best_forced_cut(tokens, group) if reason in (_Break.CHARS, _Break.DURATION) else len(group)
+            groups.append(group[:k])
+            group = group[k:]  # xét lại phần còn lại với từ hiện tại
+        group.append(ti)
     if group:
         groups.append(group)
-    return groups
+    return [[tokens[i] for i in g] for g in groups]
 
 
 # ---------------------------------------------------------------- bước 2: ngắt dòng

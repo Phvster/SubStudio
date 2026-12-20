@@ -1,0 +1,5 @@
+﻿timestamp,tag,clip,language,model,initial_prompt,hotwords,duration_s,load_s,asr_s,rtf,wer,wer_s,wer_d,wer_i,wer_n,cer,cer_s,cer_d,cer_i,cer_n,detected_language,cues,needs_review_pct,cps_high_pct,short_cues_lt_1s,violations_pct
+20261220_222204,vi-baseline,vietnamese,vi,small,,,41.32,1.8,11.42,0.276,0.189,21,0,3,127,0.0996,21,8,16,452,vi,12,33.3,50.0,0,0.0
+20261220_222204,vi-baseline,vietnamese,vi,medium,,,41.32,3.36,27.61,0.668,0.1575,17,0,3,127,0.0996,22,6,17,452,vi,12,33.3,50.0,0,0.0
+20261220_222204,vi-baseline,vietnamese,vi,large-v3-turbo,,,41.32,3.41,18.71,0.453,0.1024,10,0,3,127,0.0553,7,6,12,452,vi,13,15.4,53.8,0,0.0
+20261220_222204,vi-baseline,vietnamese,vi,phowhisper-small-ct2,,,41.32,0.35,87.74,2.124,1.0157,25,0,104,127,0.7478,25,6,307,452,vi,14,71.4,57.1,4,28.6

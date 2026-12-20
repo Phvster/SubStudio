@@ -1,0 +1,4 @@
+﻿timestamp,tag,clip,language,model,initial_prompt,hotwords,duration_s,load_s,asr_s,rtf,wer,wer_s,wer_d,wer_i,wer_n,cer,cer_s,cer_d,cer_i,cer_n,detected_language,cues,needs_review_pct,cps_high_pct,short_cues_lt_1s,violations_pct
+20261220_222713,en-baseline,english,en,small,,,25.37,1.66,3.09,0.122,0.0476,2,0,0,42,0.0271,5,0,1,221,en,5,40.0,0.0,0,0.0
+20261220_222713,en-baseline,english,en,medium,,,25.37,3.78,7.77,0.306,0.0476,2,0,0,42,0.0271,5,0,1,221,en,5,0.0,0.0,0,0.0
+20261220_222713,en-baseline,english,en,large-v3-turbo,,,25.37,3.67,7.93,0.313,0.0714,2,1,0,42,0.0362,3,3,2,221,en,5,20.0,0.0,0,0.0

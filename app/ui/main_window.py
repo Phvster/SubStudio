@@ -1,46 +1,59 @@
-"""Cửa sổ chính (Vòng 1): dự án, nhập video, tạo phụ đề chạy nền, bảng phụ đề chỉ xem, xuất SRT/VTT."""
+"""Cửa sổ chính: dự án, tạo phụ đề chạy nền, trình phát + phụ đề chồng video (Vòng 2), bảng phụ đề, xuất SRT/VTT."""
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QStandardPaths, Qt, QThread, QUrl
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence
+from PySide6.QtCore import QByteArray, QModelIndex, QSettings, QStandardPaths, Qt, QThread, QUrl
+from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSplitter,
     QTableView,
     QVBoxLayout,
     QWidget,
 )
 
+from app.domain.editing import find_overlaps
 from app.domain.errors import AppError
+from app.domain.models import Cue, SegmentationRules
 from app.services.container import Services
 from app.services.project_service import DB_NAME, ProjectContext
-from app.services.transcription_service import TranscriptionResult
-from app.ui.dialogs.new_project_dialog import NewProjectDialog
+from app.services.transcription_service import TranscriptionResult, default_model_for
+from app.ui.dialogs.new_project_dialog import VIDEO_FILTER, NewProjectDialog
+from app.ui.dialogs.retranscribe_dialog import RetranscribeDialog
+from app.ui.dialogs.vocabulary_dialog import VocabularyDialog
 from app.ui.dialogs.transcribe_dialog import TranscribeDialog
 from app.ui.formatting import format_decimal, media_summary
-from app.ui.models.cue_table_model import COL_TEXT, CueTableModel
+from app.ui.models.cue_table_model import COL_TEXT, COLUMN_SAMPLES, CueTableModel
+from app.ui.editing_controller import EditController
+from app.ui.playback_controller import PlaybackController
 from app.ui.recent_projects import RecentProjects
+from app.ui.widgets.cue_editor import CueEditorPanel
+from app.ui.widgets.video_panel import VideoPanel
 from app.ui.workers import TranscriptionWorker
 
 logger = logging.getLogger(__name__)
 
+
+def _model_key(language: str | None) -> str:
+    """Khóa QSettings nhớ mô hình theo ngôn ngữ (mỗi ngôn ngữ một mặc định riêng)."""
+    return f"last_model/{language or 'auto'}"
+
 APP_NAME = "SubStudio"
-VIDEO_FILTER = (
-    "Video/âm thanh (*.mp4 *.mkv *.mov *.avi *.webm *.m4v *.wmv *.mp3 *.wav *.m4a *.flac *.aac *.ogg);;Tất cả tệp (*)"
-)
 
 ServicesFactory = Callable[[Path], Services]
 
@@ -62,6 +75,14 @@ class MainWindow(QMainWindow):
         self._close_after_worker = False
 
         self._model = CueTableModel()
+        self._video_panel = VideoPanel()
+        self._playback = PlaybackController(self._video_panel, self)
+        self._syncing_selection = False
+        self._editor = EditController(lambda: self._services.editing, lambda: self._ctx,
+                                     lambda message, detail: self._show_error(message, detail), self)
+        self._editor.cuesChanged.connect(self._on_cues_changed)
+        self._cue_editor = CueEditorPanel()
+        self._focus_override: int | None = None
         self._build_ui()
         self._build_menu()
         self.resize(1100, 700)
@@ -98,18 +119,78 @@ class MainWindow(QMainWindow):
         vheader.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         vheader.setDefaultSectionSize(self._table.fontMetrics().lineSpacing() * 2 + 10)
         header = self._table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        # Độ rộng cột tính từ fontMetrics của chuỗi mẫu rộng nhất → "00:00:01,000" không bị cắt "…".
+        metrics, header_metrics = self._table.fontMetrics(), header.fontMetrics()
+        for col, sample in COLUMN_SAMPLES.items():
+            title = str(self._model.headerData(col, Qt.Orientation.Horizontal))
+            width = max(metrics.horizontalAdvance(sample), header_metrics.horizontalAdvance(title)) + 24
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            header.resizeSection(col, width)
         header.setSectionResizeMode(COL_TEXT, QHeaderView.ResizeMode.Stretch)
 
         self._summary_label = QLabel()
         self._summary_label.setStyleSheet("color: gray;")
 
+        # Bố cục (docs/KE_HOACH_PHAN_C.md mục 1): video trái | bảng phải; khung sửa dòng thêm ở C4 (splitter dọc).
+        table_box = QWidget()
+        table_layout = QVBoxLayout(table_box)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.addWidget(self._table, 1)
+        table_layout.addWidget(self._summary_label)
+        self._hsplit = QSplitter(Qt.Orientation.Horizontal)
+        self._hsplit.addWidget(self._video_panel)
+        self._hsplit.addWidget(table_box)
+        self._hsplit.setStretchFactor(0, 5)
+        self._hsplit.setStretchFactor(1, 6)
+        self._vsplit = QSplitter(Qt.Orientation.Vertical)
+        self._vsplit.addWidget(self._hsplit)
+        self._vsplit.addWidget(self._cue_editor)
+        self._vsplit.setStretchFactor(0, 5)
+        self._vsplit.setStretchFactor(1, 1)
+        self._vsplit.setSizes([560, 170])
+        self._hsplit.setSizes([500, 600])
+        for splitter, key in ((self._hsplit, "hsplit"), (self._vsplit, "vsplit")):
+            state = self._settings.value(f"layout/{key}")
+            defaults = splitter.sizes()
+            if isinstance(state, QByteArray) and splitter.restoreState(state) and 0 in splitter.sizes():
+                splitter.setSizes(defaults)  # bố cục cũ (vd. trước khi có khung sửa dòng) làm mất một khung → mặc định
+
         central = QWidget()
         layout = QVBoxLayout(central)
         layout.addLayout(top)
-        layout.addWidget(self._table, 1)
-        layout.addWidget(self._summary_label)
+        layout.addWidget(self._vsplit, 1)
         self.setCentralWidget(central)
+
+        # Đồng bộ hai chiều trình phát ↔ bảng.
+        self._table.selectionModel().currentRowChanged.connect(self._on_table_row_changed)
+        self._playback.currentRowChanged.connect(self._select_row_from_playback)
+        # Phím tắt (quyết định 5 Vòng 2): Space khi không gõ trong ô chữ (ô chữ tự giữ phím Space), Ctrl+Space mọi nơi.
+        for keys, slot in (
+            ("Space", self._video_panel.toggle_play),
+            ("Ctrl+Space", self._video_panel.toggle_play),
+            ("Left", lambda: self._video_panel.step(-1_000)),
+            ("Right", lambda: self._video_panel.step(1_000)),
+            ("Shift+Left", lambda: self._video_panel.step(-5_000)),
+            ("Shift+Right", lambda: self._video_panel.step(5_000)),
+            # Khung sửa dòng (C4). "[" "]" chỉ chạy khi không gõ trong ô chữ (ô chữ tự giữ phím in được).
+            ("[", self.set_start_from_playhead),
+            ("]", self.set_end_from_playhead),
+            ("Ctrl+T", self._cue_editor.request_split),
+            ("Ctrl+M", self.merge_current_with_next),
+        ):
+            QShortcut(QKeySequence(keys), self, activated=slot)
+        self._table.setSelectionMode(QTableView.SelectionMode.ExtendedSelection)  # chọn nhiều dòng để dịch mốc
+
+        ed = self._cue_editor
+        ed.textCommitted.connect(self.commit_text)
+        ed.timingRequested.connect(self.set_timing)
+        ed.setStartFromPlayhead.connect(self.set_start_from_playhead)
+        ed.setEndFromPlayhead.connect(self.set_end_from_playhead)
+        ed.splitRequested.connect(self.split_current)
+        ed.mergeRequested.connect(self.merge_current_with_next)
+        ed.insertRequested.connect(self.insert_at_playhead)
+        ed.deleteRequested.connect(self.delete_current)
+        ed.reviewedRequested.connect(self.mark_current_reviewed)
 
         # Thanh trạng thái: thông điệp + tiến trình + nút Hủy.
         self._status_label = QLabel()
@@ -136,6 +217,22 @@ class MainWindow(QMainWindow):
         self._act_export_vtt = self._action(file_menu, "Xuất &VTT…", lambda: self.export_dialog("vtt"), "Ctrl+Shift+E")
         file_menu.addSeparator()
         self._action(file_menu, "&Thoát", self.close, QKeySequence.StandardKey.Quit)
+
+        edit_menu = self.menuBar().addMenu("&Chỉnh sửa")
+        self._act_undo = self._action(edit_menu, "&Hoàn tác", self.undo, QKeySequence.StandardKey.Undo)
+        self._act_redo = self._action(edit_menu, "&Làm lại", self.redo, "Ctrl+Y")
+        self._act_redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
+        edit_menu.addSeparator()
+        self._act_shift = self._action(edit_menu, "&Dịch thời gian…", self.shift_timing_dialog)
+        stack = self._editor.stack
+        # Nối vào phương thức (không dùng lambda) để Qt tự ngắt khi cửa sổ bị hủy.
+        stack.undoTextChanged.connect(self._on_undo_text)
+        stack.redoTextChanged.connect(self._on_redo_text)
+        stack.canUndoChanged.connect(self._on_stack_state)
+        stack.canRedoChanged.connect(self._on_stack_state)
+
+        project_menu = self.menuBar().addMenu("&Dự án")
+        self._act_vocabulary = self._action(project_menu, "&Từ điển dự án…", self.vocabulary_dialog)
 
         settings_menu = self.menuBar().addMenu("&Cài đặt")
         self._act_models_dir = self._action(settings_menu, "Thư mục mô hình…", self.choose_models_dir_dialog)
@@ -200,9 +297,17 @@ class MainWindow(QMainWindow):
         self._act_new.setEnabled(not running)
         self._act_open.setEnabled(not running)
         self._act_models_dir.setEnabled(not running)
-        self._import_btn.setEnabled(ctx is not None and media is None and not running)
-        self._import_btn.setToolTip("Mỗi dự án chỉ gắn một video. Muốn dùng video khác, hãy tạo dự án mới."
-                                    if media is not None else "")  # fmt: skip
+        self._act_vocabulary.setEnabled(ctx is not None and not running)
+        self._act_undo.setEnabled(self._editor.stack.canUndo() and not running)
+        self._act_redo.setEnabled(self._editor.stack.canRedo() and not running)
+        self._act_shift.setEnabled(has_cues and not running)
+        self._cue_editor.set_enabled_for_run(running)
+        self._cue_editor.insert_btn.setEnabled(media is not None and not running)
+        self._cue_editor.set_rules(ctx.project.rules if ctx else SegmentationRules())
+        # B2: dự án mới luôn có video → nút "Nhập video…" chỉ hiện với dự án cũ (Vòng 1) chưa có video.
+        legacy_without_media = ctx is not None and media is None
+        self._import_btn.setVisible(legacy_without_media)
+        self._import_btn.setEnabled(legacy_without_media and not running)
         self._transcribe_btn.setEnabled(ctx is not None and media is not None and not running)
         self._act_export_srt.setEnabled(has_cues and not running)
         self._act_export_vtt.setEnabled(has_cues and not running)
@@ -217,18 +322,230 @@ class MainWindow(QMainWindow):
             return
         media = self._ctx.repo.get_media()
         if media is None:
+            self._video_panel.set_source(None)
             return
         try:
             self._services.media.require_media(self._ctx)
         except AppError as exc:
             self._media_label.setText(f"{media_summary(media)}\n⚠ {exc.user_message}")
             self._media_label.setStyleSheet("color: #b00020;")
+            self._video_panel.set_source(None)
             return
         self._media_label.setText(media_summary(media))
         self._media_label.setStyleSheet("")
+        self._video_panel.set_source(media.path)
 
     def _load_cues(self) -> None:
-        self._model.set_cues(self._ctx.repo.list_cues() if self._ctx else [])
+        self._model.set_cues(self._ctx.repo.list_cues() if self._ctx else [],
+                             self._ctx.project.rules.max_cps if self._ctx else None)
+        self._playback.set_cues(self._model.cues())  # cùng thứ tự (start_ms, id) → chỉ số dòng trùng nhau
+
+    # ================================================================ biên tập (C3)
+
+    @property
+    def editor(self) -> EditController:
+        return self._editor
+
+    def _on_undo_text(self, text: str) -> None:
+        self._act_undo.setText(f"&Hoàn tác: {text}" if text else "&Hoàn tác")
+
+    def _on_redo_text(self, text: str) -> None:
+        self._act_redo.setText(f"&Làm lại: {text}" if text else "&Làm lại")
+
+    def _on_stack_state(self, _value: bool) -> None:
+        self._refresh()
+
+    def undo(self) -> None:
+        if not self.is_running:
+            self._editor.stack.undo()
+
+    def redo(self) -> None:
+        if not self.is_running:
+            self._editor.stack.redo()
+
+    def current_cue(self) -> Cue | None:
+        index = self._table.currentIndex()
+        return self._model.cue_at(index.row()) if index.isValid() else None
+
+    def _on_cues_changed(self, focus_id: int | None) -> None:
+        """Sau mỗi lần làm/hoàn tác/làm lại: nạp lại bảng + lớp phụ đề, chọn dòng liên quan (không tua video)."""
+        if self._focus_override is not None:
+            focus_id = self._focus_override  # vừa tự lưu khi chuyển dòng → giữ dòng người dùng vừa bấm
+        previous_row = self._table.currentIndex().row()
+        self._syncing_selection = True
+        try:
+            self._load_cues()
+            row = self._model.row_of_id(focus_id)
+            if row is None and self._model.rowCount():
+                row = min(max(previous_row, 0), self._model.rowCount() - 1)  # vd. vừa xóa → chọn dòng kế
+            if row is not None:
+                self._table.selectRow(row)
+                self._table.scrollTo(self._model.index(row, 0), QTableView.ScrollHint.EnsureVisible)
+        finally:
+            self._syncing_selection = False
+        self._bind_editor()
+        self._refresh()
+        overlaps = find_overlaps(self._model.cues())
+        if overlaps:
+            first_row = (self._model.row_of_id(overlaps[0][0].id) or 0) + 1
+            # Chồng lấn chỉ cảnh báo ở Vòng 2 (kiểm tra đầy đủ: Vòng 3).
+            self._set_status(f"⚠ Có {len(overlaps)} chỗ chồng thời gian (đầu tiên: dòng {first_row} và {first_row + 1}).")
+
+    # ================================================================ trình phát ↔ bảng
+
+    @property
+    def video_panel(self) -> VideoPanel:
+        return self._video_panel
+
+    @property
+    def playback(self) -> PlaybackController:
+        return self._playback
+
+    def _on_table_row_changed(self, current: QModelIndex, _previous: QModelIndex) -> None:
+        if self._syncing_selection:
+            self._bind_editor()  # chọn dòng do trình phát/nạp lại → chỉ đổi khung sửa
+            return
+        if not current.isValid():
+            return
+        target = self._model.cue_at(current.row())
+        # Quyết định 6: chuyển dòng khi chưa lưu → tự lưu nội dung dòng cũ (một bước hoàn tác), rồi mới chuyển.
+        self._commit_pending_text(focus_id=target.id)
+        self._bind_editor()
+        row = self._model.row_of_id(target.id)
+        if row is not None:
+            self._playback.seek_to_row(row)  # người dùng chọn dòng → tua tới start_ms
+
+    def _select_row_from_playback(self, row: int) -> None:
+        if row < 0:
+            return  # khoảng trống giữa hai cue: giữ nguyên dòng đang chọn
+        if self._cue_editor.is_dirty or self._cue_editor.text.hasFocus():
+            return  # đang gõ: không để video đang chạy kéo khung sửa sang dòng khác
+        self._syncing_selection = True
+        try:
+            self._table.selectRow(row)
+            self._table.scrollTo(self._model.index(row, 0), QTableView.ScrollHint.EnsureVisible)
+        finally:
+            self._syncing_selection = False
+        self._bind_editor()
+
+    def _bind_editor(self) -> None:
+        cue = self.current_cue()
+        bound = self._cue_editor.cue
+        if bound is not None and cue is not None and bound.id == cue.id:
+            if bound != cue:
+                self._cue_editor.refresh_cue(cue)  # cùng dòng: cập nhật dữ liệu, giữ chữ đang gõ dở
+            return
+        self._cue_editor.set_cue(cue)
+
+    def _commit_pending_text(self, focus_id: int | None = None) -> bool:
+        ed = self._cue_editor
+        if not ed.is_dirty or ed.cue is None:
+            return False
+        self._focus_override = focus_id
+        try:
+            return self._editor.edit_text(ed.cue, ed.text.toPlainText())
+        finally:
+            self._focus_override = None
+
+    # ================================================================ thao tác khung sửa dòng (C4)
+
+    @property
+    def cue_editor(self) -> CueEditorPanel:
+        return self._cue_editor
+
+    def _editable(self) -> bool:
+        return self._ctx is not None and not self.is_running
+
+    def commit_text(self, text: str) -> bool:
+        cue = self._cue_editor.cue
+        if not self._editable() or cue is None:
+            return False
+        return self._editor.edit_text(cue, text)
+
+    def set_timing(self, start_ms: int, end_ms: int, nudge: bool = False) -> bool:
+        cue = self._cue_editor.cue
+        if not self._editable() or cue is None:
+            return False
+        return self._editor.set_timing(cue, start_ms, end_ms, nudge=nudge)
+
+    def set_start_from_playhead(self) -> bool:
+        cue = self._cue_editor.cue
+        if cue is None:
+            return False
+        pos = self._video_panel.position_ms
+        if pos >= cue.end_ms:
+            self._show_error("Vị trí phát đang ở sau thời điểm kết thúc của dòng này.", f"pos={pos}")
+            return False
+        return self.set_timing(pos, cue.end_ms)
+
+    def set_end_from_playhead(self) -> bool:
+        cue = self._cue_editor.cue
+        if cue is None:
+            return False
+        pos = self._video_panel.position_ms
+        if pos <= cue.start_ms:
+            self._show_error("Vị trí phát đang ở trước thời điểm bắt đầu của dòng này.", f"pos={pos}")
+            return False
+        return self.set_timing(cue.start_ms, pos)
+
+    def split_current(self, char_pos: int) -> bool:
+        cue = self._cue_editor.cue
+        if not self._editable() or cue is None:
+            return False
+        return self._editor.split(cue, char_pos)
+
+    def merge_current_with_next(self) -> bool:
+        cue = self._cue_editor.cue
+        if not self._editable() or cue is None:
+            return False
+        self._commit_pending_text(focus_id=cue.id)
+        row = self._model.row_of_id(cue.id)
+        if row is None or row + 1 >= self._model.rowCount():
+            self._show_error("Đây là dòng cuối, không có dòng sau để gộp.", "merge: no next")
+            return False
+        return self._editor.merge(self._model.cue_at(row), self._model.cue_at(row + 1))
+
+    def insert_at_playhead(self) -> bool:
+        if not self._editable():
+            return False
+        media = self._ctx.repo.get_media() if self._ctx else None
+        self._commit_pending_text()
+        return self._editor.insert_at(self._model.cues(), self._video_panel.position_ms,
+                                      media.duration_ms if media else None)  # fmt: skip
+
+    def delete_current(self) -> bool:
+        cue = self._cue_editor.cue
+        if not self._editable() or cue is None:
+            return False
+        return self._editor.delete(cue)
+
+    def mark_current_reviewed(self) -> bool:
+        cue = self._cue_editor.cue
+        if not self._editable() or cue is None:
+            return False
+        return self._editor.mark_reviewed(cue)
+
+    def selected_cues(self) -> list[Cue]:
+        rows = sorted({i.row() for i in self._table.selectionModel().selectedRows()})
+        return [self._model.cue_at(r) for r in rows]
+
+    def shift_timing_dialog(self) -> None:
+        if not self._editable() or self._model.rowCount() == 0:
+            return
+        selected = self.selected_cues()
+        only_selected = len(selected) > 1
+        scope = f"{len(selected)} dòng đang chọn" if only_selected else "TẤT CẢ các dòng"
+        delta, ok = QInputDialog.getInt(self, "Dịch thời gian", f"Dịch {scope} (ms, âm = sớm hơn):", 0,
+                                        -3_600_000, 3_600_000, 100)  # fmt: skip
+        if ok and delta:
+            self.shift_timing(delta, only_selected)
+
+    def shift_timing(self, delta_ms: int, only_selected: bool = False) -> bool:
+        if not self._editable():
+            return False
+        self._commit_pending_text()
+        cues = self.selected_cues() if only_selected else self._model.cues()
+        return self._editor.shift(cues, delta_ms)
 
     def _set_status(self, text: str) -> None:
         self._status_label.setText(text)
@@ -274,21 +591,28 @@ class MainWindow(QMainWindow):
         return Path(docs) / APP_NAME
 
     def new_project_dialog(self) -> None:
-        dialog = NewProjectDialog(self._default_location(), self)
-        if dialog.exec() != NewProjectDialog.DialogCode.Accepted:
+        video_dir = self._settings.value("last_video_dir")
+        dialog = NewProjectDialog(self._default_location(), self, Path(str(video_dir)) if video_dir else None)
+        if dialog.exec() != NewProjectDialog.DialogCode.Accepted or dialog.video_path is None:
             return
         self._settings.setValue("last_location", str(dialog.location))
-        if self.create_project(dialog.project_folder, dialog.project_name):
-            self.import_video_dialog()  # mỗi dự án một video: hỏi luôn
+        self._settings.setValue("last_video_dir", str(dialog.video_path.parent))
+        self.create_project(dialog.project_folder, dialog.project_name, dialog.video_path)
 
-    def create_project(self, folder: Path, name: str) -> bool:
+    def create_project(self, folder: Path, name: str, video: Path) -> bool:
+        """B2: probe + kiểm tra âm thanh TRƯỚC, rồi mới tạo thư mục dự án (đã gắn video)."""
         if self.is_running:
             return False
         result: list[ProjectContext] = []
-        if not self._guard(lambda: result.append(self._services.projects.create_project(folder, name))):
+
+        def create() -> None:
+            media = self._services.media.probe_for_import(video)
+            result.append(self._services.projects.create_project(folder, name, media))
+
+        if not self._guard(create):
             return False
         self._set_context(result[0])
-        self._set_status(f"Đã tạo dự án tại {folder}")
+        self._set_status("Đã tạo dự án. Bấm “Tạo phụ đề…” để bắt đầu.")
         return True
 
     def open_project_dialog(self) -> None:
@@ -313,6 +637,7 @@ class MainWindow(QMainWindow):
         if self._ctx is not None:
             self._ctx.close()
         self._ctx = ctx
+        self._editor.clear()
         self._recent.add(ctx.folder)
         self._load_cues()
         self._refresh()
@@ -320,7 +645,27 @@ class MainWindow(QMainWindow):
 
     # ================================================================ video
 
+    # ================================================================ từ điển dự án
+
+    def vocabulary_dialog(self) -> None:
+        if self._ctx is None or self.is_running:
+            return
+        dialog = VocabularyDialog(self._services.projects.get_vocabulary(self._ctx), self)
+        if dialog.exec() == VocabularyDialog.DialogCode.Accepted:
+            self.save_vocabulary(dialog.raw_text)
+
+    def save_vocabulary(self, raw: str) -> bool:
+        if self._ctx is None or self.is_running:
+            return False
+        ctx = self._ctx
+        result: list[list[str]] = []
+        if not self._guard(lambda: result.append(self._services.projects.set_vocabulary(ctx, raw))):
+            return False
+        self._set_status(f"Đã lưu từ điển dự án ({len(result[0])} mục). Có hiệu lực ở lần tạo phụ đề tiếp theo.")
+        return True
+
     def import_video_dialog(self) -> None:
+        """Chỉ dùng cho dự án cũ (Vòng 1) chưa có video; dự án mới gắn video ngay khi tạo."""
         if self._ctx is None or self._ctx.repo.get_media() is not None:
             return
         start = str(self._settings.value("last_video_dir") or self._ctx.folder.parent)
@@ -345,19 +690,47 @@ class MainWindow(QMainWindow):
     def start_transcription_dialog(self) -> None:
         if self._ctx is None or self.is_running:
             return
+        if not self.confirm_retranscribe():
+            return
         last_lang = self._settings.value("last_language")
         dialog = TranscribeDialog(
             self._services.transcription.is_model_downloaded,
-            default_model=str(self._settings.value("last_model") or "small"),
+            self.model_for_language,
             default_language=str(last_lang) if last_lang else None,
             has_existing_cues=self._model.rowCount() > 0,
             parent=self,
         )
         if dialog.exec() != TranscribeDialog.DialogCode.Accepted:
             return
-        self._settings.setValue("last_model", dialog.model_name)
+        self._settings.setValue(_model_key(dialog.language), dialog.model_name)
         self._settings.setValue("last_language", dialog.language or "")
         self.start_transcription(dialog.model_name, dialog.language)
+
+    def model_for_language(self, language: str | None) -> str:
+        """Mô hình đã dùng lần trước cho ngôn ngữ này; chưa có → mặc định theo ngôn ngữ (CLAUDE.md, Vòng 2 quyết định 9)."""
+        saved = self._settings.value(_model_key(language))
+        return str(saved) if saved else default_model_for(language)
+
+    def _ask_retranscribe(self, edited_count: int) -> tuple[bool, bool]:
+        """(tiếp tục?, xuất SRT trước?) — tách riêng để test thay thế."""
+        dialog = RetranscribeDialog(edited_count, self)
+        dialog.exec()
+        return dialog.accepted_choice, dialog.backup.isChecked()
+
+    def confirm_retranscribe(self) -> bool:
+        """C4: đã có chỉnh sửa (cue manual hoặc có edited_at) → cảnh báo; mặc định xuất SRT bản hiện tại trước khi thay."""
+        self._commit_pending_text()
+        edited = sum(c.is_edited for c in self._model.cues())
+        if edited == 0:
+            return True
+        proceed, backup = self._ask_retranscribe(edited)
+        if not proceed:
+            return False
+        if backup and self._ctx is not None:
+            dst = self._services.export.backup_path(self._ctx, "srt", datetime.now())
+            if self.export("srt", dst) is None:
+                return False  # không xuất được bản lưu → không thay, tránh mất bản sửa
+        return True
 
     def start_transcription(self, model_name: str, language: str | None) -> bool:
         if self._ctx is None or self.is_running:
@@ -404,6 +777,7 @@ class MainWindow(QMainWindow):
             self._set_status(message)
 
     def _on_succeeded(self, result: TranscriptionResult) -> None:
+        self._editor.clear()  # cue đã bị thay toàn bộ → lịch sử hoàn tác cũ không còn áp dụng được
         self._load_cues()
         n = len(result.cues)
         review = sum(c.needs_review for c in result.cues)
@@ -488,6 +862,9 @@ class MainWindow(QMainWindow):
                 self._set_status("Đang hủy để thoát…")
             event.ignore()  # chờ worker dừng rồi tự đóng (_on_thread_finished)
             return
+        self._video_panel.set_source(None)
+        self._settings.setValue("layout/hsplit", self._hsplit.saveState())
+        self._settings.setValue("layout/vsplit", self._vsplit.saveState())
         if self._ctx is not None:
             self._ctx.close()
             self._ctx = None

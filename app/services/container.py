@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from app.services.editing_service import EditingService
 from app.services.export_service import ExportService
 from app.services.media_service import MediaService
 from app.services.project_service import ProjectService
@@ -16,3 +17,4 @@ class Services:
     media: MediaService
     transcription: TranscriptionService
     export: ExportService
+    editing: EditingService = field(default_factory=EditingService)

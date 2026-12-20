@@ -164,7 +164,37 @@ def test_load_without_network_gives_vietnamese_error(tmp_path: Path) -> None:
 
 def test_load_unsupported_model(tmp_path: Path) -> None:
     with pytest.raises(AppError, match="không được hỗ trợ"):
-        FasterWhisperEngine(tmp_path, model_factory=FakeFactory(None)).load("large-v3")
+        FasterWhisperEngine(tmp_path, model_factory=FakeFactory(None)).load("large-v9")
+
+
+def test_load_local_converted_model_dir(tmp_path: Path) -> None:
+    local = tmp_path / "phowhisper-small-ct2"
+    local.mkdir()
+    (local / "model.bin").write_bytes(b"x")
+    factory = FakeFactory(FakeModel(SEGS))
+    engine = FasterWhisperEngine(tmp_path, model_factory=factory)
+    assert engine.is_downloaded("phowhisper-small-ct2")
+    engine.load("phowhisper-small-ct2")
+    assert factory.calls == [(str(local), "cpu", "int8", str(tmp_path), True)]  # nạp từ thư mục, không tải
+
+
+def test_is_downloaded_any_hf_owner(tmp_path: Path) -> None:
+    snap = tmp_path / "models--mobiuslabsgmbh--faster-whisper-large-v3-turbo" / "snapshots" / "abc"
+    snap.mkdir(parents=True)
+    engine = FasterWhisperEngine(tmp_path, model_factory=FakeFactory(None))
+    assert not engine.is_downloaded("large-v3-turbo")
+    (snap / "model.bin").write_bytes(b"x")
+    assert engine.is_downloaded("large-v3-turbo") and not engine.is_downloaded("medium")
+
+
+def test_transcribe_passes_vocabulary_hints_and_records_them(tmp_path: Path, wav: Path) -> None:
+    model = FakeModel(SEGS)
+    engine = FasterWhisperEngine(tmp_path, model_factory=FakeFactory(model))
+    _, info = engine.transcribe(wav, "vi", initial_prompt="Rizin, Sekihara.", hotwords="Rizin Sekihara")
+    assert model.calls[0]["initial_prompt"] == "Rizin, Sekihara." and model.calls[0]["hotwords"] == "Rizin Sekihara"
+    assert info.params["initial_prompt"] == "Rizin, Sekihara." and info.params["hotwords"] == "Rizin Sekihara"
+    engine.transcribe(wav, "vi")
+    assert "initial_prompt" not in model.calls[1] and "hotwords" not in model.calls[1]  # không gửi khi không dùng
 
 
 # ---------- transcribe ----------

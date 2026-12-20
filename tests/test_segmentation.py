@@ -142,6 +142,61 @@ def test_glued_unit_never_split_across_lines() -> None:
     assert any("bbbbbbbbbb-cccccc" in line for c in cues for line in c.lines)
 
 
+# ---------- B3: chống cue mồ côi (mốc từng từ THẬT của samples/vietnamese.mkv, mô hình small) ----------
+
+REAL_CHIBA = [
+    ("giây.", 23590, 23890), ("Sekihara", 24490, 24970), ("được", 24970, 25210), ("đưa", 25210, 25510),
+    ("khỏi", 25510, 25670), ("vô", 25670, 25830), ("đài", 25830, 26010), ("bằng", 26010, 26210),
+    ("cáng", 26210, 26550), ("và", 26550, 26670), ("chuyển", 26670, 26890), ("đến", 26890, 27010),
+    ("một", 27010, 27150), ("trung", 27150, 27330), ("tâm", 27330, 27510), ("cấp", 27510, 27710),
+    ("cứu", 27710, 27990), ("ở", 27990, 28110), ("tỉnh", 28110, 28290), ("Chiba.", 28290, 28590),
+    ("Theo", 28590, 29370), ("Rijin,", 29370, 29850),
+]
+REAL_PHAU_THUAT = [
+    ("ánh", 30110, 30210), ("mất", 30210, 30350), ("ý", 30350, 30470), ("thức", 30470, 30650),
+    ("do", 30650, 30830), ("tụi", 30830, 31030), ("máu", 31030, 31230), ("giới", 31230, 31410),
+    ("màng", 31410, 31730), ("cứng", 31730, 31930), ("cấp", 31930, 32130), ("tính", 32130, 32350),
+    ("và", 32350, 32530), ("được", 32530, 32710), ("phẫu", 32710, 33030), ("thuật", 33030, 33230),
+    ("khẳng", 33230, 33450), ("cấp.", 33450, 33630), ("Tình", 34230, 34370), ("trạng", 34370, 34590),
+]  # fmt: skip
+
+
+def _sentence_of(cues: list[Cue], word: str) -> str:
+    return next(c.text.replace("\n", " ") for c in cues if word in c.text.replace("\n", " ").split())
+
+
+def test_b3_chiba_not_pushed_to_next_cue() -> None:
+    """Vòng 1: "…cấp cứu ở tỉnh | Chiba. Theo Rijin…" — đuôi câu bị đẩy sang đầu cue sau."""
+    cues = build_cues([mk_seg(0, REAL_CHIBA)], R)
+    chiba_cue = _sentence_of(cues, "Chiba.")
+    assert chiba_cue.endswith("tỉnh Chiba.")  # "Chiba." không đứng đầu cue
+    assert not chiba_cue.startswith("Chiba.")
+    assert "Theo" not in chiba_cue.split()  # câu mới bắt đầu cue mới
+    assert_invariants(cues)
+
+
+def test_b3_phau_thuat_not_orphaned() -> None:
+    """Vòng 1: "…và được phẫu | thuật khẳng cấp." — cue mồ côi 833 ms."""
+    cues = build_cues([mk_seg(0, REAL_CHIBA + REAL_PHAU_THUAT)], R)  # cần đủ ngữ cảnh phía trước mới tái hiện
+    tail = _sentence_of(cues, "cấp.")
+    assert "phẫu thuật khẳng cấp." in tail and len(tail.split()) > 3
+    assert all(c.duration_ms >= 1000 for c in cues if "Tình" not in c.text and "giây." not in c.text)
+    assert_invariants(cues)
+
+
+def test_b3_prefers_break_before_conjunction() -> None:
+    words = ["aaaaaa"] * 6 + ["và"] + ["bbbbbb"] * 7 + ["cuối."]  # 15 từ, đầy ký tự trước "cuối."
+    cues = build_cues([mk_seg(0, flow(words, dur=150))], R)
+    assert cues[1].text.replace("\n", " ").startswith("và")
+
+
+def test_b3_never_cuts_before_forty_percent() -> None:
+    words = ["Ừ,"] + [f"từ{i:02d}" for i in range(25)] + ["xong."]  # dấu phẩy rất sớm: không được cắt ở đó
+    cues = build_cues([mk_seg(0, flow(words, dur=150))], R)
+    assert cues[0].text != "Ừ,"
+    assert_invariants(cues)
+
+
 # ---------- ngắt dòng ----------
 
 

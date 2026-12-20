@@ -7,7 +7,7 @@ Người dùng: một người, một máy, dữ liệu cục bộ. KHÔNG có �
 - Python 3.11 hoặc 3.12, Windows 10/11, chỉ CPU.
 - Giao diện: PySide6 (Qt Widgets). Phát video: QtMultimedia (QMediaPlayer + QGraphicsVideoItem). Dự phòng libVLC chỉ khi được yêu cầu.
 - Media: FFmpeg + ffprobe, gọi qua `subprocess` với DANH SÁCH đối số (không ghép chuỗi, không `shell=True`).
-- Nhận dạng: faster-whisper, `device="cpu"`, `compute_type="int8"`, mặc định model `small`, cho chọn tiny/base/small/medium. `vad_filter=True`, `word_timestamps=True`.
+- Nhận dạng: faster-whisper, `device="cpu"`, `compute_type="int8"`, mặc định theo ngôn ngữ: tiếng Việt `large-v3-turbo`, còn lại `small` (Vòng 2, quyết định 9); cho chọn tiny/base/small/medium/large-v3-turbo. `vad_filter=True`, `word_timestamps=True`.
 - Lưu trữ: SQLite (module `sqlite3`), mỗi dự án một thư mục: `project.db`, `cache/audio.wav`, `exports/`.
 - Kiểm thử: pytest. Đóng gói: PyInstaller (vòng 3).
 
@@ -37,7 +37,7 @@ scripts/           # Công cụ dòng lệnh: run_pipeline.py, measure.py
 - `TranscriptionRun(id, engine, model_name, language, params, status, started_at, finished_at, elapsed_ms)`; status ∈ running|done|cancelled|failed
 - `Segment(idx, start_ms, end_ms, text, avg_logprob, no_speech_prob, compression_ratio, words: list[Word])`
 - `Word(idx, start_ms, end_ms, text, probability)`
-- `Cue(id, start_ms, end_ms, text, source, segment_id, needs_review)`; source ∈ ai|manual|imported
+- `Cue(id, start_ms, end_ms, text, source, segment_id, needs_review, edited_at)`; source ∈ ai|manual|imported; `edited_at` từ Vòng 2 (quyết định 3)
 - `SegmentationRules(max_chars_per_line=42, max_lines=2, min_duration_ms=833, max_duration_ms=7000, max_cps=17.0, min_gap_ms=80, pause_ms=500)`
 - `ValidationIssue(cue_id, code, severity, message)`; severity ∈ critical|warning
 
@@ -84,5 +84,26 @@ scripts/           # Công cụ dòng lệnh: run_pipeline.py, measure.py
     chỉ tải từ mạng khi chưa có mô hình (đúng ngoại lệ mạng ở điểm 1). `models/` nằm trong `.gitignore`.
 - pytest mặc định bỏ qua test `slow` (chạy riêng: `pytest -m slow`); test cần ffmpeg đánh dấu `integration`.
 
+## Quyết định đã chốt (Vòng 2)
+1. Từ điển dự án: bảng `vocabulary_term` (lược đồ v2, migration có sao lưu `project.db.v<N>.bak`); truyền cho
+   faster-whisper qua CẢ `initial_prompt` và `hotwords` (mặc định `HintMode.BOTH`), ghi vào `transcription_run.params`.
+2. Dự án mới bắt buộc chọn video; probe + kiểm tra âm thanh trước khi tạo thư mục; dự án + video ghi trong một giao dịch.
+3. Cue đã sửa: lược đồ v3 thêm `cue.edited_at` (epoch ms, NULL = chưa sửa). Sửa nội dung / thêm dòng → `source=manual`;
+   sửa giờ, dịch mốc, tách, gộp → giữ `source`, đặt `edited_at`. Hoàn tác trả lại cả hai. Nhận dạng lại cảnh báo khi có
+   cue `manual` hoặc có `edited_at`. Có bảng `edit_log` để đo thời gian sửa.
+4. Cờ ⚠ needs_review tự tắt khi sửa nội dung dòng đó; có nút "Đánh dấu đã xem".
+5. Phát/dừng: Space khi không gõ trong ô chữ; Ctrl+Space ở mọi nơi.
+6. Nội dung đang sửa được lưu khi Ctrl+Enter và khi chuyển sang dòng khác (mỗi lần lưu là một bước hoàn tác).
+7. Lịch sử hoàn tác chỉ trong bộ nhớ; mỗi lệnh/hoàn tác/làm lại lưu SQLite ngay trong một giao dịch.
+8. Đồng bộ phụ đề theo thời điểm khung hình (`QVideoSink.videoFrameChanged`), không theo `positionChanged` (~20 Hz).
+9. Mô hình mặc định: tiếng Việt `large-v3-turbo`, tiếng Anh/Tự động `small`; nhớ lựa chọn riêng từng ngôn ngữ (QSettings
+   `last_model/<vi|en|auto>`). Lý do (clip tiếng Việt 41 s, i5-11400H, int8): WER small 16,2% · medium 13,1% ·
+   turbo 7,7% (CER 3,2%), RTF turbo 0,45–0,50 ≤ 1 và nhanh hơn medium (0,67–0,84); turbo viết đúng cả 5 tên riêng không cần
+   từ điển. Sửa tay toàn bộ clip từ kết quả turbo: 7 thao tác, 100 s (WER 7,7% → 1,5%).
+   Tiếng Anh small đã đủ tốt (4,8%, RTF 0,12) nên không đổi. Đánh đổi: tải 1,6 GB lần đầu, RAM nhiều hơn.
+   PhoWhisper-small bị loại: không dấu câu/chữ hoa (ngắt "hết câu" vô dụng), số viết bằng chữ, ảo giác cuối clip (WER 101%).
+   Vẫn còn ~8% lỗi tiếng Việt → giá trị nằm ở công cụ sửa (Phần C); báo cáo phải nói rõ.
+
 ## Vòng hiện tại
-Xem tệp hướng dẫn của vòng đang làm (VONG1_HUONG_DAN.md). Chỉ làm phạm vi của vòng đó.
+Hướng dẫn từng vòng nằm trong `rounds/` (VONG1_HUONG_DAN.md, VONG2_HUONG_DAN.md, …). Vòng đang làm: **Vòng 2**
+(`rounds/VONG2_HUONG_DAN.md`). Chỉ làm phạm vi của vòng đó.

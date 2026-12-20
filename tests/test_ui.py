@@ -16,6 +16,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 from PySide6.QtCore import QModelIndex, QSettings, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from app.domain.errors import AppError  # noqa: E402
@@ -25,9 +26,21 @@ from app.services.export_service import ExportService  # noqa: E402
 from app.services.media_service import MediaService  # noqa: E402
 from app.services.project_service import ProjectService  # noqa: E402
 from app.services.transcription_service import TranscriptionService  # noqa: E402
-from app.ui.formatting import format_clock, format_media_duration, format_seconds, media_summary, model_label  # noqa: E402
+from app.ui.formatting import parse_clock, format_clock, format_media_duration, format_seconds, media_summary, model_label  # noqa: E402
 from app.ui.main_window import MainWindow  # noqa: E402
-from app.ui.models.cue_table_model import COLUMNS, REVIEW_BACKGROUND, CueTableModel  # noqa: E402
+from app.ui.models.cue_table_model import (  # noqa: E402
+    COL_CPS,
+    COL_REVIEW,
+    COL_START,
+    COL_TEXT,
+    COLUMN_SAMPLES,
+    COLUMNS,
+    CPS_HIGH_FOREGROUND,
+    REVIEW_BACKGROUND,
+    REVIEW_FOREGROUND,
+    REVIEW_MARK,
+    CueTableModel,
+)
 from app.ui.recent_projects import RecentProjects, normalize_list, push_recent  # noqa: E402
 from app.ui.workers import TranscriptionWorker  # noqa: E402
 from tests.fakes import FakeAsrEngine, FakeExtractor, FakeProbe, make_segments  # noqa: E402
@@ -53,8 +66,8 @@ def wait_until(cond: Callable[[], bool], timeout_s: float = 10.0) -> None:
 
 
 def test_format_helpers() -> None:
-    assert format_clock(3_723_004) == "01:02:03.004"
-    assert format_clock(0) == "00:00:00.000"
+    assert format_clock(3_723_004) == "01:02:03,004"
+    assert format_clock(0) == "00:00:00,000"
     assert format_seconds(2_200) == "2,20 s"
     assert format_media_duration(41_317) == "0:41"
     assert format_media_duration(3_723_004) == "1:02:03"
@@ -88,18 +101,68 @@ def test_recent_projects_persist_in_settings(qapp, tmp_path: Path) -> None:
 # ---------------------------------------------------------------- bảng phụ đề
 
 
+def _contrast(a, b) -> float:
+    """Tỉ lệ tương phản WCAG giữa hai QColor."""
+
+    def lum(c) -> float:
+        def ch(v: float) -> float:
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+
+        return 0.2126 * ch(c.redF()) + 0.7152 * ch(c.greenF()) + 0.0722 * ch(c.blueF())
+
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def test_cue_table_model(qapp) -> None:
     model = CueTableModel()
     model.set_cues([Cue(2, 5_000, 7_000, "dòng hai\nxuống dòng", needs_review=True), Cue(1, 1_000, 3_000, "dòng một")])
-    assert model.rowCount() == 2 and model.columnCount() == 6
-    assert [model.headerData(i, Qt.Orientation.Horizontal) for i in range(6)] == COLUMNS
-    row0 = [model.data(model.index(0, c)) for c in range(6)]
-    assert row0 == ["1", "00:00:01.000", "00:00:03.000", "2,00 s", "4,0", "dòng một"]  # sắp theo start_ms
+    assert model.rowCount() == 2 and model.columnCount() == len(COLUMNS) == 7
+    assert [model.headerData(i, Qt.Orientation.Horizontal) for i in range(7)] == COLUMNS
+    row0 = [model.data(model.index(0, c)) for c in range(7)]
+    assert row0 == ["1", "", "00:00:01,000", "00:00:03,000", "2,00 s", "4,0", "dòng một"]  # sắp theo start_ms
+    assert model.data(model.index(1, COL_REVIEW)) == REVIEW_MARK
     assert model.data(model.index(0, 0), Qt.ItemDataRole.BackgroundRole) is None
-    assert model.data(model.index(1, 5), Qt.ItemDataRole.BackgroundRole).color() == REVIEW_BACKGROUND
-    assert model.data(model.index(1, 5), Qt.ItemDataRole.ToolTipRole)
+    assert model.data(model.index(0, COL_TEXT), Qt.ItemDataRole.ForegroundRole) is None  # theo giao diện
+    assert model.data(model.index(1, COL_TEXT), Qt.ItemDataRole.ToolTipRole)
     assert not model.flags(model.index(0, 5)) & Qt.ItemFlag.ItemIsEditable  # chỉ xem
     assert model.rowCount(model.index(0, 0)) == 0 and model.data(QModelIndex()) is None
+
+
+def test_cue_table_review_row_has_background_and_foreground(qapp) -> None:
+    """B1: dòng cần xem lại phải đặt CẢ nền lẫn chữ → đọc được ở giao diện sáng và tối."""
+    model = CueTableModel()
+    model.set_cues([Cue(1, 0, 2_000, "xem lại", needs_review=True)])
+    for col in range(model.columnCount()):
+        bg = model.data(model.index(0, col), Qt.ItemDataRole.BackgroundRole)
+        fg = model.data(model.index(0, col), Qt.ItemDataRole.ForegroundRole)
+        assert bg.color() == REVIEW_BACKGROUND
+        assert fg is not None, f"cột {COLUMNS[col]} thiếu ForegroundRole"
+    assert _contrast(REVIEW_BACKGROUND, REVIEW_FOREGROUND) >= 7.0  # WCAG AAA
+    # Chữ trắng (giao diện tối) trên nền vàng là lỗi Vòng 1 — tương phản kém:
+    assert _contrast(REVIEW_BACKGROUND, QColor(255, 255, 255)) < 1.5
+
+
+def test_cue_table_cps_red_when_over_limit(qapp) -> None:
+    model = CueTableModel()
+    fast = Cue(1, 0, 1_000, "a" * 20)  # 20 ký tự/giây
+    slow = Cue(2, 2_000, 4_000, "chậm")  # 2 ký tự/giây
+    model.set_cues([fast, slow], max_cps=17.0)
+    assert model.data(model.index(0, COL_CPS)) == "20,0"
+    assert model.data(model.index(0, COL_CPS), Qt.ItemDataRole.ForegroundRole).color() == CPS_HIGH_FOREGROUND
+    assert "17" in model.data(model.index(0, COL_CPS), Qt.ItemDataRole.ToolTipRole)
+    assert model.data(model.index(1, COL_CPS), Qt.ItemDataRole.ForegroundRole) is None
+    model.set_cues([fast], max_cps=25.0)  # giới hạn theo quy tắc của dự án
+    assert model.data(model.index(0, COL_CPS), Qt.ItemDataRole.ForegroundRole) is None
+    # Đỏ vẫn đọc được trên nền vàng của dòng cần xem lại, nền trắng và nền tối.
+    for bg in (REVIEW_BACKGROUND, QColor(255, 255, 255), QColor(30, 30, 30)):
+        assert _contrast(CPS_HIGH_FOREGROUND, bg) >= 3.0
+
+
+def test_cue_table_review_cps_cell_stays_red(qapp) -> None:
+    model = CueTableModel()
+    model.set_cues([Cue(1, 0, 1_000, "a" * 20, needs_review=True)])
+    assert model.data(model.index(0, COL_CPS), Qt.ItemDataRole.ForegroundRole).color() == CPS_HIGH_FOREGROUND
 
 
 # ---------------------------------------------------------------- worker
@@ -197,6 +260,13 @@ def _buttons(w: MainWindow) -> tuple[bool, bool, bool]:
     return w._import_btn.isEnabled(), w._transcribe_btn.isEnabled(), w._act_export_srt.isEnabled()
 
 
+def test_time_columns_wide_enough(h) -> None:
+    """B1: cột thời gian hiện đủ "HH:MM:SS,mmm", không bị cắt."""
+    header = h.win._table.horizontalHeader()
+    metrics = h.win._table.fontMetrics()
+    assert header.sectionSize(COL_START) >= metrics.horizontalAdvance(COLUMN_SAMPLES[COL_START])
+
+
 def test_initial_state(h) -> None:
     assert h.win.windowTitle() == "SubStudio"
     assert _buttons(h.win) == (False, False, False)
@@ -204,12 +274,10 @@ def test_initial_state(h) -> None:
 
 def test_full_flow_create_import_transcribe_export(h, vn_dir: Path, video: Path) -> None:
     w = h.win
-    assert w.create_project(vn_dir / "Dự án A", "Dự án A")
+    assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
     assert w.windowTitle() == "SubStudio — Dự án A"
-    assert _buttons(w) == (True, False, False)
-
-    assert w.import_video(video)
-    assert _buttons(w) == (False, True, False)  # mỗi dự án một video
+    assert _buttons(w) == (False, True, False)  # B2: dự án mới đã có video
+    assert w._import_btn.isHidden()
     assert "video thử.mp4" in w._media_label.text()
 
     assert w.start_transcription("small", None)
@@ -225,24 +293,63 @@ def test_full_flow_create_import_transcribe_export(h, vn_dir: Path, video: Path)
     assert w.export("vtt") == w.context.exports_dir / "video thử.vtt"
 
 
-def test_import_video_without_audio_shows_vietnamese_error(h, vn_dir: Path, video: Path) -> None:
+def test_create_project_without_audio_creates_nothing(h, vn_dir: Path, video: Path) -> None:
+    """B2: kiểm tra âm thanh trước khi tạo thư mục → không có dự án rỗng."""
     h.probe.has_audio = False
-    h.win.create_project(vn_dir / "B", "B")
-    assert not h.win.import_video(video)
+    assert not h.win.create_project(vn_dir / "B", "B", video)
     assert h.errors == ["Video này không có âm thanh nên không thể tạo phụ đề."]
-    assert _buttons(h.win) == (True, False, False)
+    assert not (vn_dir / "B").exists()
+    assert h.win.context is None and _buttons(h.win) == (False, False, False)
 
 
-def test_create_project_in_existing_project_folder(h, vn_dir: Path) -> None:
-    h.win.create_project(vn_dir / "C", "C")
-    assert not h.win.create_project(vn_dir / "C", "C2")
+def test_create_project_missing_video_creates_nothing(h, vn_dir: Path) -> None:
+    assert not h.win.create_project(vn_dir / "B2", "B2", vn_dir / "không có.mp4")
+    assert h.errors and "Không tìm thấy tệp video" in h.errors[0]
+    assert not (vn_dir / "B2").exists()
+
+
+def test_create_project_in_existing_project_folder(h, vn_dir: Path, video: Path) -> None:
+    h.win.create_project(vn_dir / "C", "C", video)
+    assert not h.win.create_project(vn_dir / "C", "C2", video)
     assert h.errors and "đã chứa một dự án" in h.errors[0]
+
+
+def test_legacy_project_without_video_can_import(h, vn_dir: Path, video: Path) -> None:
+    """Dự án tạo ở Vòng 1 (chưa có video) vẫn nhập video được bằng nút "Nhập video…"."""
+    from app.domain.models import Project, SegmentationRules
+    from app.infra.storage.sqlite_repository import SqliteProjectRepository
+
+    folder = vn_dir / "Cũ"
+    SqliteProjectRepository.create(folder / "project.db", Project(None, "Cũ", 1, 1, SegmentationRules(), 1)).close()
+    assert h.win.open_project(folder)
+    assert not h.win._import_btn.isHidden() and _buttons(h.win) == (True, False, False)
+    assert h.win.import_video(video)
+    assert h.win._import_btn.isHidden() and _buttons(h.win) == (False, True, False)
+
+
+def test_new_project_dialog_requires_video_and_defaults_name(qapp, vn_dir: Path, video: Path) -> None:
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from app.ui.dialogs.new_project_dialog import NewProjectDialog
+
+    dialog = NewProjectDialog(vn_dir)
+    ok = dialog._buttons.button(QDialogButtonBox.StandardButton.Ok)
+    assert not ok.isEnabled() and dialog.video_path is None
+    dialog.set_video(video)
+    assert dialog.project_name == "video thử" and ok.isEnabled()
+    assert dialog.project_folder == vn_dir / "video thử"
+    dialog._name.setText("")
+    dialog._name.textEdited.emit("Tên riêng")  # mô phỏng người dùng gõ
+    dialog._name.setText("Tên riêng")
+    dialog.set_video(vn_dir / "khác.mp4")
+    assert dialog.project_name == "Tên riêng"  # không ghi đè tên người dùng đã gõ
+    assert "Không tìm thấy" in dialog._preview.text()
+    dialog.close()
 
 
 def test_ui_stays_responsive_and_cancel_keeps_old_cues(h, vn_dir: Path, video: Path) -> None:
     w = h.win
-    w.create_project(vn_dir / "D", "D")
-    w.import_video(video)
+    w.create_project(vn_dir / "D", "D", video)
     w.start_transcription("small", "vi")
     wait_until(lambda: not w.is_running)
     old = [(c.start_ms, c.text) for c in w.context.repo.list_cues()]
@@ -272,8 +379,7 @@ def test_ui_stays_responsive_and_cancel_keeps_old_cues(h, vn_dir: Path, video: P
 
 def test_engine_failure_shows_error_and_keeps_state(h, vn_dir: Path, video: Path) -> None:
     w = h.win
-    w.create_project(vn_dir / "E", "E")
-    w.import_video(video)
+    w.create_project(vn_dir / "E", "E", video)
     h.engine.fail_after = 1
     w.start_transcription("small", "vi")
     wait_until(lambda: not w.is_running)
@@ -283,8 +389,7 @@ def test_engine_failure_shows_error_and_keeps_state(h, vn_dir: Path, video: Path
 
 def test_reopen_project_restores_cues_and_recent_list(h, vn_dir: Path, video: Path, tmp_path: Path) -> None:
     w = h.win
-    w.create_project(vn_dir / "F", "F")
-    w.import_video(video)
+    w.create_project(vn_dir / "F", "F", video)
     w.start_transcription("small", "vi")
     wait_until(lambda: not w.is_running)
     n = w.cue_model.rowCount()
@@ -307,8 +412,7 @@ def test_open_missing_recent_project_removed_from_list(h, vn_dir: Path) -> None:
 
 def test_close_while_running_cancels_then_closes(h, vn_dir: Path, video: Path) -> None:
     w = h.win
-    w.create_project(vn_dir / "G", "G")
-    w.import_video(video)
+    w.create_project(vn_dir / "G", "G", video)
     started = threading.Event()
     h.engine.segments = make_segments(40)
     h.engine.on_each = lambda i: (started.set(), time.sleep(0.05))
@@ -326,3 +430,302 @@ def test_models_dir_setting(h, tmp_path: Path) -> None:
     assert h.win.models_dir == tmp_path / "models"
     h.win.set_models_dir(tmp_path / "mô hình khác")
     assert h.win.models_dir == tmp_path / "mô hình khác"
+
+
+# ---------------------------------------------------------------- từ điển dự án (A3)
+
+
+def test_save_vocabulary_and_used_by_next_run(h, vn_dir: Path, video: Path) -> None:
+    w = h.win
+    assert not w._act_vocabulary.isEnabled()
+    w.create_project(vn_dir / "V", "V", video)
+    assert w._act_vocabulary.isEnabled()
+    assert w.save_vocabulary("Rizin\nSekihara, rizin")
+    assert w.context.repo.get_vocabulary() == ["Rizin", "Sekihara"]
+    assert "2 mục" in w._status_label.text()
+    assert not w.save_vocabulary("x" * 100)
+    assert h.errors and "Từ điển không hợp lệ" in h.errors[-1]
+
+
+def test_vocabulary_dialog_counts_and_blocks_invalid(qapp) -> None:
+    from app.ui.dialogs.vocabulary_dialog import VocabularyDialog
+
+    d = VocabularyDialog(["Rizin", "Chiba"])
+    assert d.raw_text == "Rizin\nChiba" and "2 mục" in d._status.text() and d._save.isEnabled()
+    d._edit.setPlainText("y" * 80)
+    assert not d._save.isEnabled() and "quá dài" in d._status.text()
+    d.close()
+
+
+# ---------------------------------------------------------------- trình phát ↔ bảng (C2)
+
+
+def test_table_and_playback_sync_both_ways(h, vn_dir: Path, video: Path) -> None:
+    w = h.win
+    w.create_project(vn_dir / "P", "P", video)
+    assert w.start_transcription("small", None)
+    wait_until(lambda: not w.is_running)
+    cues = w.cue_model.cues()
+    assert len(w.playback.timeline) == len(cues) >= 3
+    seeks: list[int] = []
+    w.video_panel.seek = seeks.append  # type: ignore[method-assign]
+
+    w._table.selectRow(2)  # người dùng chọn dòng → tua tới start_ms
+    assert seeks == [cues[2].start_ms]
+
+    w.playback.on_time(cues[1].start_ms + 10)  # trình phát chạy tới dòng 2 → bảng chọn dòng 2, KHÔNG tua ngược lại
+    assert w._table.currentIndex().row() == 1 and seeks == [cues[2].start_ms]
+    assert w.video_panel.overlay.text == cues[1].text
+
+
+@pytest.mark.parametrize(
+    ("text", "ms"),
+    [
+        ("00:00:00,000", 0),
+        ("01:02:03,004", 3_723_004),
+        ("00:01:02.5", 62_500),  # chấm cũng được, 1 chữ số = phần mười
+        ("1:02,05", 62_050),  # bỏ giờ
+        (" 00:00:24,490 ", 24_490),
+        ("00:00:05", 5_000),
+    ],
+)
+def test_parse_clock(text: str, ms: int) -> None:
+    assert parse_clock(text) == ms
+
+
+@pytest.mark.parametrize("text", ["", "abc", "00:61:00,000", "00:00:60,000", "12,5", "00:00:01,0000"])
+def test_parse_clock_invalid(text: str) -> None:
+    assert parse_clock(text) is None
+
+
+def test_parse_clock_round_trips_format_clock() -> None:
+    for ms in (0, 999, 24_490, 3_723_004, 359_999_999):
+        assert parse_clock(format_clock(ms)) == ms
+
+
+# ---------------------------------------------------------------- khung sửa dòng + hoàn tác (C3/C4)
+
+
+@pytest.fixture
+def edited(h, vn_dir: Path, video: Path):
+    """Cửa sổ đã có dự án + phụ đề (FakeAsr: 3 segment → 3 cue)."""
+    w = h.win
+    w.create_project(vn_dir / "Sửa", "Sửa", video)
+    assert w.start_transcription("small", None)
+    wait_until(lambda: not w.is_running)
+    w.video_panel.seek = lambda ms: None  # type: ignore[method-assign]  # không cần video thật
+    w._table.selectRow(0)
+    return h
+
+
+def _db(w) -> list:
+    return w.context.repo.list_cues()
+
+
+def test_editor_follows_selection_and_commits_with_ctrl_enter(edited) -> None:
+    w = edited.win
+    ed = w.cue_editor
+    assert ed.cue == _db(w)[0] and ed.text.toPlainText() == _db(w)[0].text
+    ed.text.setPlainText("Chữ  đã sửa")
+    assert ed.is_dirty and "chưa lưu" in ed.counts.text()
+    ed.commit_text()  # Ctrl+Enter
+    assert _db(w)[0].text == "Chữ đã sửa" and _db(w)[0].source.value == "manual"
+    assert not ed.is_dirty and w._act_undo.isEnabled() and "Sửa nội dung" in w._act_undo.text()
+    w.undo()
+    assert _db(w)[0].source.value == "ai" and ed.text.toPlainText() == _db(w)[0].text
+    w.redo()
+    assert _db(w)[0].text == "Chữ đã sửa"
+
+
+def test_switching_row_autosaves_and_moves_to_clicked_row(edited) -> None:
+    w = edited.win
+    first_id = _db(w)[0].id
+    w.cue_editor.text.setPlainText("tự lưu khi chuyển dòng")
+    w._table.selectRow(2)
+    assert next(c for c in _db(w) if c.id == first_id).text == "tự lưu khi chuyển dòng"
+    assert w._table.currentIndex().row() == 2 and w.cue_editor.cue == _db(w)[2]
+    assert w.editor.stack.count() == 1
+
+
+def test_timing_fields_block_start_after_end(edited) -> None:
+    w = edited.win
+    ed = w.cue_editor
+    before = _db(w)
+    ed.start.setText("00:09:00,000")
+    ed.start.editingFinished.emit()
+    assert "phải sau" in ed.status.text() and _db(w) == before and w.editor.stack.count() == 0
+    ed.start.setText("abc")
+    ed.start.editingFinished.emit()
+    assert "HH:MM:SS,mmm" in ed.status.text()
+
+
+def test_timing_fields_and_nudges(edited) -> None:
+    w = edited.win
+    ed = w.cue_editor
+    c = _db(w)[0]
+    ed.end.setText("00:00:01,500")
+    ed.end.editingFinished.emit()
+    assert _db(w)[0].end_ms == 1_500 and _db(w)[0].source.value == "ai" and _db(w)[0].is_edited
+    for _ in range(3):
+        ed._nudge(0, 100)  # +100 ms ×3 → một bước hoàn tác
+    assert _db(w)[0].end_ms == 1_800 and w.editor.stack.count() == 2
+    w.undo()
+    assert _db(w)[0].end_ms == 1_500
+    w.undo()
+    assert _db(w)[0] == c
+
+
+def test_set_start_end_from_playhead(edited) -> None:
+    w = edited.win
+    c = _db(w)[1]
+    w._table.selectRow(1)
+    w.video_panel._last_frame_ms = c.start_ms + 120
+    assert w.set_start_from_playhead() and _db(w)[1].start_ms == c.start_ms + 120
+    w.video_panel._last_frame_ms = c.end_ms - 50
+    assert w.set_end_from_playhead() and _db(w)[1].end_ms == c.end_ms - 50
+    w.video_panel._last_frame_ms = 0
+    assert not w.set_end_from_playhead() and "trước thời điểm bắt đầu" in edited.errors[-1]
+
+
+def test_split_merge_insert_delete_via_window(edited) -> None:
+    w = edited.win
+    n = len(_db(w))
+    ed = w.cue_editor
+    cursor = ed.text.textCursor()
+    cursor.setPosition(ed.text.toPlainText().index("từ02"))
+    ed.text.setTextCursor(cursor)
+    ed.request_split()  # Ctrl+T
+    assert len(_db(w)) == n + 1 and w._table.currentIndex().row() == 1  # chọn nửa sau
+    assert w.merge_current_with_next() and len(_db(w)) == n  # gộp nửa sau với dòng kế
+    cues = _db(w)
+    gap = next(a.end_ms + 50 for a, b in zip(cues, cues[1:]) if b.start_ms - a.end_ms >= 400)  # khoảng trống thật
+    w.video_panel._last_frame_ms = cues[0].start_ms + 10
+    assert not w.insert_at_playhead() and "đang nằm trong một dòng" in edited.errors[-1]
+    w.video_panel._last_frame_ms = gap
+    assert w.insert_at_playhead() and len(_db(w)) == n + 1
+    assert w.cue_editor.cue.start_ms == gap and w.cue_editor.cue.text == ""
+    assert w.delete_current() and len(_db(w)) == n
+    for _ in range(4):
+        w.undo()
+    assert [c.text for c in _db(w)][0].startswith("từ00") and len(_db(w)) == n
+
+
+def test_mark_reviewed_button(edited) -> None:
+    w = edited.win
+    flagged = w.context.repo.apply_cue_changes([], [Cue(None, 50_000, 51_000, "x", needs_review=True)])[0]
+    w._on_cues_changed(flagged.id)
+    assert w.cue_editor.cue.id == flagged.id and w.cue_editor.reviewed_btn.isEnabled()
+    w.cue_editor.reviewed_btn.click()
+    assert not next(c for c in _db(w) if c.id == flagged.id).needs_review
+    assert "1 phụ đề" not in w._summary_label.text()
+
+
+def test_shift_all_and_selected(edited) -> None:
+    w = edited.win
+    before = _db(w)
+    assert w.shift_timing(500)
+    assert [c.start_ms for c in _db(w)] == [c.start_ms + 500 for c in before]
+    w.undo()
+    w._table.selectRow(1)
+    w._table.selectionModel().select(w.cue_model.index(2, 0), w._table.selectionModel().SelectionFlag.Select
+                                     | w._table.selectionModel().SelectionFlag.Rows)  # fmt: skip
+    assert w.shift_timing(-200, only_selected=True)
+    after = _db(w)
+    assert after[0] == before[0] and after[3:] == before[3:]  # chỉ dòng 2–3 (đang chọn) bị dịch
+    assert [c.start_ms for c in after[1:3]] == [c.start_ms - 200 for c in before[1:3]]
+
+
+def test_playback_does_not_steal_row_while_typing(edited) -> None:
+    w = edited.win
+    cues = _db(w)
+    w.cue_editor.text.setPlainText("đang gõ dở")
+    w.playback.on_time(cues[2].start_ms + 5)
+    assert w._table.currentIndex().row() == 0 and w.cue_editor.text.toPlainText() == "đang gõ dở"
+
+
+def test_retranscribe_warning_with_srt_backup(edited) -> None:
+    w = edited.win
+    asked: list[int] = []
+    w._ask_retranscribe = lambda n: (asked.append(n), (True, True))[1]  # type: ignore[method-assign]
+    assert w.confirm_retranscribe() and asked == []  # chưa sửa gì → không hỏi
+    w.cue_editor.text.setPlainText("sửa tay")
+    w.cue_editor.commit_text()
+    assert w.confirm_retranscribe() and asked == [1]
+    backups = list(w.context.exports_dir.glob("*_truoc-nhan-dang-lai_*.srt"))
+    assert len(backups) == 1 and "sửa tay" in backups[0].read_text(encoding="utf-8")
+
+    w._ask_retranscribe = lambda n: (False, True)  # type: ignore[method-assign]
+    assert not w.confirm_retranscribe()
+
+
+def test_editing_disabled_while_transcribing(edited) -> None:
+    w = edited.win
+    assert w.start_transcription("small", None)
+    assert not w.cue_editor.isEnabled() and not w.commit_text("x") and not w._act_undo.isEnabled()
+    wait_until(lambda: not w.is_running)
+    assert w.cue_editor.isEnabled() and w.editor.stack.count() == 0  # nhận dạng lại → xóa lịch sử hoàn tác
+
+
+def test_space_types_in_editor_but_ctrl_space_toggles_playback(edited) -> None:
+    from PySide6.QtTest import QTest
+
+    w = edited.win
+    toggles: list[int] = []
+    w.video_panel.toggle_play = lambda: toggles.append(1)  # type: ignore[method-assign]
+    # QShortcut đã nối với hàm cũ lúc dựng → nối lại qua hàm bọc để đếm.
+    from PySide6.QtGui import QShortcut
+
+    for sc in w.findChildren(QShortcut):
+        if sc.key().toString() in ("Space", "Ctrl+Space"):
+            sc.activated.disconnect()
+            sc.activated.connect(lambda: toggles.append(1))
+    w.show()
+    w.activateWindow()
+    QApplication.processEvents()
+    ed = w.cue_editor.text
+    ed.setFocus()
+    ed.moveCursor(ed.textCursor().MoveOperation.End)
+    QApplication.processEvents()
+    before = ed.toPlainText()
+    QTest.keyClick(ed, Qt.Key.Key_Space)
+    assert ed.toPlainText() == before + " " and toggles == []  # Space gõ dấu cách trong ô chữ
+    QTest.keyClick(ed, Qt.Key.Key_Space, Qt.KeyboardModifier.ControlModifier)
+    assert toggles == [1] and ed.toPlainText() == before + " "  # Ctrl+Space phát/dừng ở mọi nơi
+    w._table.setFocus()
+    QApplication.processEvents()
+    QTest.keyClick(w._table, Qt.Key.Key_Space)
+    assert toggles == [1, 1]  # ngoài ô chữ: Space phát/dừng
+
+
+# ---------------------------------------------------------------- mô hình mặc định theo ngôn ngữ (Vòng 2, quyết định 9)
+
+
+def test_default_model_depends_on_language() -> None:
+    from app.infra.asr.base import SUPPORTED_MODELS, default_model_for
+    from app.ui.formatting import MODEL_CHOICES
+
+    assert default_model_for("vi") == "large-v3-turbo"
+    assert default_model_for("en") == "small" and default_model_for(None) == "small"
+    assert [name for name, _, _ in MODEL_CHOICES] == list(SUPPORTED_MODELS)  # giao diện khớp engine
+
+
+def test_transcribe_dialog_follows_language_until_user_picks_model(qapp) -> None:
+    from app.infra.asr.base import default_model_for
+    from app.ui.dialogs.transcribe_dialog import TranscribeDialog
+
+    d = TranscribeDialog(lambda name: False, default_model_for, default_language="vi")
+    assert (d.language, d.model_name) == ("vi", "large-v3-turbo")
+    d._language.setCurrentIndex(d._language.findData("en"))
+    assert d.model_name == "small"  # đổi ngôn ngữ → mô hình đổi theo
+    d._model.setCurrentIndex(d._model.findData("medium"))
+    d._model.activated.emit(d._model.currentIndex())  # người dùng tự chọn
+    d._language.setCurrentIndex(d._language.findData("vi"))
+    assert d.model_name == "medium"  # không ghi đè lựa chọn của người dùng
+    d.close()
+
+
+def test_window_remembers_model_per_language(h) -> None:
+    assert h.win.model_for_language("vi") == "large-v3-turbo"
+    assert h.win.model_for_language(None) == "small"
+    h.settings.setValue("last_model/vi", "medium")
+    assert h.win.model_for_language("vi") == "medium" and h.win.model_for_language("en") == "small"

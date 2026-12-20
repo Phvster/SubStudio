@@ -122,3 +122,121 @@
 - Số đo: chạy thật qua giao diện (offscreen, QThread + faster-whisper tiny, vietnamese 41 s): 6,0 s, RTF 0,15, 10 cue.
   264 test xanh (3,8 s) + 1 test slow; 18 test giao diện offscreen, gồm test giao diện KHÔNG ĐƠ (QTimer của luồng giao diện
   vẫn chạy ≥ 10 lần trong khi đang nhận dạng) và hủy giữa chừng giữ nguyên phụ đề cũ.
+
+## 2026-12-20 — Vòng 2, A1 + B1–B3 (công cụ đo, sửa lỗi Vòng 1)
+
+- A1: `services/evaluation.py` — `normalize_for_wer` (NFC, chữ thường, bỏ dấu câu/ký hiệu Unicode P*/S*), `wer`/`cer`
+  trả S/D/I/N, Levenshtein tự viết (DP hai hàng + truy vết để liệt kê lỗi từng từ); 33 test, gồm ví dụ tính tay
+  "Sự cố xảy ra khi hiệp ba" ↔ "Tự cố giải ra khi hiệp": S=2, D=1, N=7 → WER 3/7. `scripts/measure.py` chạy nhiều mô hình
+  × nhiều clip có `<tên>.ref.txt`, ghi CSV vào `docs/measurements/` và bản hypothesis + danh sách lỗi vào `hyp/`.
+  Engine mở rộng: `KNOWN_MODELS` thêm large-v3/large-v3-turbo (đã kiểm tra bảng tên trong mã nguồn faster-whisper 1.2.1:
+  turbo → mobiuslabsgmbh/faster-whisper-large-v3-turbo), nạp thư mục mô hình đã chuyển đổi cục bộ, truyền
+  `initial_prompt`/`hotwords` và ghi vào `params`.
+- B3 (chống mồ côi khi ngắt bắt buộc): thay "cắt ở dấu phẩy gần nhất" bằng chấm điểm mọi điểm cắt (sau dấu câu −10/−6,
+  trước liên từ/giới từ −3, phạt +8 nếu để lại đuôi ≤ 2 từ trước dấu chấm, phần đầu ≥ 40% ký tự). Test dùng thời gian từ
+  THẬT của lần chạy 2 (vietnamese/small) — 3 test thất bại trên thuật toán cũ. Đo trên clip thật: 11→12 cue, vi phạm 0→0,
+  cue < 1 s 1→0, cue ngắn nhất 833→1280 ms, "Chiba." và "phẫu thuật" không còn bị tách sang cue sau. Còn lại cho Vòng 3:
+  ngắt dòng có thể tách từ ghép ("trung | tâm").
+- B1: bảng thêm cột ⚠; dòng cần xem lại đặt CẢ nền vàng lẫn chữ tối cố định (tương phản ≥ 7:1, test tính tỉ lệ WCAG —
+  lỗi Vòng 1 là chữ trắng của giao diện tối trên nền vàng, tỉ lệ < 1,5); thời gian "HH:MM:SS,mmm", độ rộng cột tính bằng
+  fontMetrics của chuỗi mẫu; CPS 1 chữ số thập phân, đỏ khi > max_cps của dự án. Đã chụp kiểm tra bảng màu sáng/tối (Fusion).
+- B2: hộp thoại Dự án mới bắt buộc chọn video (tên mặc định = tên tệp); `MediaService.probe_for_import` chạy TRƯỚC khi tạo
+  thư mục; `SqliteProjectRepository.create(..., media)` ghi dự án + video trong MỘT giao dịch; lỗi giữa chừng xóa thư mục
+  vừa tạo (thư mục có sẵn giữ nguyên nội dung). Nút "Nhập video…" chỉ hiện với dự án cũ chưa có video. Kiểm tra thật:
+  `run_pipeline.py samples/no_audio.mkv` báo lỗi tiếng Việt và không sinh `no_audio.substudio`. 317 test xanh.
+
+## 2026-12-20 — Vòng 2, A3 (từ điển dự án) — phần code; chờ bản chép chuẩn để đo WER
+
+- Lược đồ v2: bảng mới `vocabulary_term(project_id, position, term)` (không đổi dataclass `Project` vì tên trường phải khớp
+  báo cáo). `migrations.py`: mỗi bước vN→vN+1 một giao dịch (DDL + `PRAGMA user_version` cùng ROLLBACK được — có test),
+  sao lưu `project.db.v1.bak` bằng API backup trước khi nâng; test so sánh lược đồ sau migration == lược đồ tạo mới.
+  Đã nâng thật `samples/vietnamese.substudio` (11 cue, 2 run còn nguyên). Menu Dự án → Từ điển dự án… (mỗi mục một dòng).
+- Đọc mã nguồn faster-whisper 1.2.1: `hotwords` được chèn vào prompt của MỌI cửa sổ 30 s (cắt ở 224 token);
+  `initial_prompt` chỉ đứng đầu ngữ cảnh văn bản trước, bị đẩy ra ở các cửa sổ sau và bị bỏ khi phải tăng nhiệt độ.
+  → Mặc định truyền CẢ HAI (`HintMode.BOTH`), giới hạn chuỗi gợi ý 400 ký tự; ghi `initial_prompt`, `hotwords`,
+  `vocabulary_mode`, `vocabulary_terms` vào `transcription_run.params`.
+- Thử định tính (small, vietnamese 41 s, từ điển "Rizin, Sekihara, Hamada, Akira Shibata, Chiba"): không từ điển
+  "Rijin" ×2 → cả 3 chế độ prompt/hotwords/both đều ra "Rizin" ×2; các tên khác vốn đã đúng. Thời gian 11,4 → 11,9–12,1 s
+  (+5%). Các từ thường khác thay đổi ngẫu nhiên giữa các chế độ (vd. "anh mất ý thức" ↔ "anh quận ý thức") → chọn chế độ
+  phải dựa trên WER đo bằng bản chép chuẩn (đang chờ `samples/vietnamese.ref.txt`).
+
+## 2026-12-20 — Vòng 2, C1 (kế hoạch) + C2 (trình phát, phụ đề chồng video, đồng bộ)
+
+- C1: `docs/KE_HOACH_PHAN_C.md`. QMediaPlayer (backend FFmpeg, PySide6 6.12.1) phát được cả 4 tệp samples/*.mkv h264
+  1080p60: nạp 52–73 ms, giải mã ~57–60 fps, tua 21–22 ms → không cần libVLC. Người dùng chốt Q1–Q4 theo đề xuất
+  (cột `edited_at`; ⚠ tự tắt khi sửa chữ + nút; Space/Ctrl+Space; lưu khi Ctrl+Enter và khi chuyển dòng) — ghi CLAUDE.md.
+- C2: `CueTimeline` (services, thuần: bisect + mảng max(end) tiền tố để vẫn đúng khi cue chồng lấn — test so với quét
+  tuyến tính trên 200 cue ngẫu nhiên); `VideoPanel` (QGraphicsVideoItem + khung chữ nền mờ, cỡ chữ 5% chiều cao video);
+  `PlaybackController` (không import infra) đồng bộ hai chiều trình phát ↔ bảng, có cờ chặn vòng lặp chọn dòng → tua;
+  "Lặp dòng"; phím Space/Ctrl+Space/←/→/Shift+←/→; bố cục QSplitter lưu bằng QSettings.
+- Quyết định: đồng bộ theo thời điểm KHUNG HÌNH (`videoSink().videoFrameChanged`), không theo `positionChanged` (chỉ ~20 Hz).
+  Tra cue theo mốc CUỐI của khung (end − 1 ms) để cue hiện trên đúng khung chứa start_ms.
+- Lỗi gặp khi chụp màn hình kiểm tra: (1) chưa bấm phát thì tua không vẽ khung (StoppedState) → vừa nạp xong chuyển sang
+  PausedState; (2) tra theo mốc đầu khung → tua tới start_ms của cue lại rơi vào khung bắt đầu sớm hơn 7 ms → không hiện
+  phụ đề; (3) `QTextDocument.adjustSize()` làm khung chữ hẹp, mỗi dòng 42 ký tự bị gãy đôi. Đều đã sửa, có test hồi quy.
+- Số đo NFR-03 (vietnamese.mkv 1080p60, 11 cue, phát hết 41 s): phụ đề hiện trên khung chứa start_ms — khung đó bắt đầu
+  sớm hơn start_ms 3–13 ms (TB 8,1 ms, < 1 khung 16,7 ms); nếu theo `positionChanged`: TRỄ TB 25,6 ms, tối đa 49–60 ms.
+  Nhận 2 477 khung/41,3 s = 60,0 fps. Bấm dòng khi đang dừng → khung mới sau 30–156 ms (TB 87 ms; phụ thuộc khoảng cách
+  tới keyframe h264). 375 test xanh.
+
+## 2026-12-20 — Vòng 2, C3 (lệnh biên tập + hoàn tác) + C4 (khung sửa dòng)
+
+- Lược đồ v3: `cue.edited_at` + bảng `edit_log`; migration v2→v3 (ALTER TABLE) có sao lưu. Test so sánh lược đồ đổi sang
+  so THEO NGHĨA (cột, khóa ngoại, chỉ mục, CHECK) vì `ALTER TABLE ADD COLUMN` lưu câu SQL khác `CREATE TABLE`.
+- Thiết kế: mỗi thao tác = `CueChange(before, after)` (ảnh chụp cue). `EditingService.apply` làm/hoàn tác bằng
+  `repo.apply_cue_changes` trong MỘT giao dịch + một dòng `edit_log`; cue mới được cấp id ở lần làm đầu, làm lại dùng đúng id
+  đó; `run_id` suy từ `segment_id` khi chèn lại cue đã xóa. Logic thuần ở `domain/editing.py` (tách theo mốc từ AI nếu số từ
+  khớp, không thì theo tỷ lệ ký tự; gộp ngắt dòng lại bằng `wrap_lines`). QUndoCommand chỉ giữ CueChange; lần làm đầu chạy
+  TRƯỚC `push` để lỗi CSDL không để lại lệnh hỏng; ±100 ms liên tiếp cùng dòng gộp một bước (`mergeWith`).
+- C4: `CueEditorPanel` (đếm ký tự từng dòng + CPS, đỏ khi vượt; chặn start ≥ end ngay khi nhập), `[`/`]`, Ctrl+T, Ctrl+M,
+  Ctrl+Enter, Dịch thời gian… (tất cả hoặc các dòng chọn), cảnh báo nhận dạng lại khi có cue đã sửa + xuất SRT dự phòng
+  `exports/<tên>_truoc-nhan-dang-lai_<thời điểm>.srt` (mặc định bật). `scripts/edit_stats.py` tính thời gian sửa từ edit_log.
+- Lỗi gặp phải: (1) EditController giữ `self._show_error` ĐÃ BIND trước khi test thay hàm → test mở QMessageBox thật và
+  treo; sửa bằng lambda gọi trễ. (2) Tín hiệu QUndoStack nối lambda → gọi vào MainWindow đã hủy khi đóng; nối vào phương thức.
+  (3) Sau hoàn tác khung sửa vẫn giữ chữ cũ: phải phân biệt "người dùng đang gõ" với "chữ nạp từ CSDL" (cờ `_typed`).
+  (4) Bố cục splitter lưu từ bản trước (chưa có khung sửa) làm khung sửa cao 0 → khôi phục mặc định khi có khung = 0.
+- Test: 8 lệnh × (làm → hoàn tác → làm lại → hoàn tác → làm lại) qua QUndoStack với SQLite thật; chuỗi 4 lệnh hoàn tác hết;
+  lỗi khi hoàn tác → rollback + xóa lịch sử; phím Space gõ được trong ô chữ còn Ctrl+Space phát/dừng (QTest). 454 test xanh.
+
+## 2026-12-20 — Vòng 2, A2 (chuẩn bị) — RTF 3 mô hình; chờ bản chép chuẩn để đo WER
+
+- Tải medium (1,5 GB, 181 s) và large-v3-turbo (1,6 GB, 157 s; repo mobiuslabsgmbh theo bảng tên trong mã faster-whisper)
+  vào `models/`. RTF clip vietnamese 41,3 s (i5-11400H, int8, language=vi): small 13,6 s → 0,33 · medium 33,5 s → 0,81 ·
+  large-v3-turbo 21,8 s → 0,53 (nạp 2–4 s). Cả ba đạt RTF ≤ 1.
+- Định tính: turbo đúng nhiều chỗ small/medium sai ("xảy ra", "8 đòn", "đập mạnh xuống thảm", "Rizin" không cần từ điển);
+  medium sửa "xảy ra", "khiến", "nốc ao" nhưng ra "Ryujin". Turbo chỉ trả 2 segment rất dài (phân đoạn vẫn dựa vào mốc từng
+  từ nên không ảnh hưởng). Chưa chốt mặc định: cần WER/CER từ `samples/vietnamese.ref.txt`.
+- PhoWhisper (vinai/PhoWhisper-small): giấy phép BSD-3-Clause, yêu cầu trích dẫn bài ICLR 2024 Tiny Papers; repo bị "gated"
+  (phải đăng nhập Hugging Face và chấp nhận điều kiện) → cần người dùng tự đăng nhập trước khi chuyển đổi trong `.venv-convert`.
+
+## 2026-12-20 — Vòng 2, A2 + A3 — WER/CER 4 mô hình, từ điển 3 chế độ
+
+- WER/CER clip vietnamese (ref do người dùng chép, ~128 từ; CSV `docs/measurements/20261220_222204_vi-baseline.csv`):
+  small 18,9% / 10,0% (RTF 0,28) · medium 15,8% / 10,0% (0,67) · large-v3-turbo **10,2% / 5,5% (0,45)** ·
+  phowhisper-small-ct2 101,6% / 74,8% (2,12). Tiếng Anh (`en-baseline`): small 4,8% · medium 4,8% · turbo 7,1% — tiếng Anh
+  small đã đủ tốt, khác biệt nằm ở tiếng Việt.
+- Lỗi chung của MỌI mô hình: "chỉ còn", "phút thứ 4", "tỉnh Chiba" (cả 4 mô hình đều chèn) → nghi bản chép thiếu chữ, cần
+  nghe lại; "knock-out" luôn ra "nốc/độc ao" (2 lỗi cố định). Lỗi riêng: "trọng tài → trọng cài", "biên bản → bên bảng".
+- PhoWhisper-small (chuyển int8 trong `.venv-convert`, 10 s; 248 MB): KHÔNG dấu câu, KHÔNG chữ hoa, số viết bằng chữ ("tám
+  đòn"), tách tên ("seki hara", "chi ba"), cuối clip ảo giác ~90 từ vô nghĩa ("t t tình t…") nên WER > 100% và chậm.
+  Phần đúng lời thì chính xác chữ ngang turbo; mốc từng từ lệch ≤ 50 ms so với turbo nhưng không tách khoảng lặng.
+  Không có dấu câu → điều kiện ngắt "hết câu" của phân đoạn vô dụng → loại khỏi danh sách mặc định.
+- A3 từ điển "Rizin, Sekihara, Hamada, Akira Shibata, Chiba": small 18,9% → 18,1% (both/hotwords; sửa "Rijin → Rizin"),
+  prompt 18,9%; turbo 10,2% → 11,8% (both) / 12,6% (prompt) / 13,4% (hotwords) vì turbo vốn đúng cả 5 tên, gợi ý chỉ làm xáo
+  vài từ thường ("mất → mắt", "màng → mạng"). Chênh ±2 từ ≈ ±1,6% nằm trong nhiễu của một clip 41 s — từ điển có ích khi mô
+  hình sai tên, không phải phép màu; giữ mặc định BOTH vì không gây hại rõ rệt.
+- Chốt (người dùng chọn): mặc định tiếng Việt = large-v3-turbo, tiếng Anh/Tự động = small; thêm turbo vào danh sách giao
+  diện; hộp thoại đổi mô hình theo ngôn ngữ cho tới khi người dùng tự chọn; QSettings nhớ `last_model/<ngôn ngữ>`;
+  `run_pipeline.py --model` mặc định theo `--language`. Ghi lý do vào CLAUDE.md (Vòng 2 quyết định 9). 457 test xanh.
+
+## 2026-12-20 — Vòng 2, kết thúc — đo lại theo bản chép sửa; thời gian sửa tay clip 41 s
+
+- Người dùng nghe lại và thêm "chỉ", "thứ", "tỉnh" vào `vietnamese.ref.txt` (cả 4 mô hình đều nghe ra → bản chép ban đầu chép
+  theo văn bản báo, không theo lời nói). Đo lại (`*_ref2.csv`): small 16,2% / 7,6% · medium 13,1% / 7,6% · turbo 7,7% / 3,2% ·
+  PhoWhisper 101,5%. Từ điển: small 15,4% (both/hotwords), 16,2% (prompt); turbo 9,2% / 10,0% / 10,8%. Thứ hạng không đổi.
+  Lỗi cố định còn lại: bản chép ghi "knock-out", lời nói (và phụ đề người dùng sửa) là "nốc ao" → 2 lỗi do quy ước viết.
+- Sửa tay toàn bộ clip (dự án "Bản tin hôm nay", run large-v3-turbo 24 s): 7 thao tác "Sửa nội dung" trên 7/13 dòng, 0 hoàn
+  tác; từ thao tác đầu tới cuối 100 s (2,4× thời lượng video); tính cả lúc xem lại trước thao tác đầu (từ khi nhận dạng xong
+  22:42:14 tới 22:46:07) ≈ 233 s (5,6×). WER phụ đề sau sửa so với ref: 7,7% → 1,5% (chỉ còn 2 lỗi "knock-out"). Hết ⚠.
+- Ghi chú đo: `edit_stats.py` chỉ thấy khoảng giữa các thao tác ghi CSDL — thời gian nghe/đọc trước lần sửa đầu không có
+  trong edit_log; báo cáo nên nêu cả hai con số. Chưa đo được thời gian gõ tay từ đầu để so sánh.

@@ -6,6 +6,8 @@ Không dùng ``infra/subtitles/time_format`` vì UI không gọi trực tiếp i
 
 from __future__ import annotations
 
+import re
+
 from app.domain.models import MediaFile
 
 LANGUAGE_CHOICES: list[tuple[str, str | None]] = [
@@ -18,18 +20,38 @@ MODEL_CHOICES: list[tuple[str, str, int]] = [
     # (tên, mô tả, dung lượng MB khi tải)
     ("tiny", "nhanh nhất, kém chính xác", 75),
     ("base", "nhanh, chính xác vừa", 142),
-    ("small", "cân bằng — khuyên dùng", 464),
-    ("medium", "chính xác nhất, chậm (~3× small)", 1500),
+    ("small", "cân bằng — khuyên dùng cho tiếng Anh", 464),
+    ("medium", "chậm (~2,5× small)", 1500),
+    ("large-v3-turbo", "chính xác nhất — khuyên dùng cho tiếng Việt", 1600),
 ]
 
 
+CLOCK_SAMPLE = "00:00:00,000"  # chuỗi mẫu để tính độ rộng cột thời gian
+
+
 def format_clock(ms: int) -> str:
-    """3723004 → ``"01:02:03.004"``."""
+    """3723004 → ``"01:02:03,004"`` (cùng kiểu SRT, dấu phẩy thập phân kiểu Việt)."""
     ms = max(int(ms), 0)
     h, rest = divmod(ms, 3_600_000)
     m, rest = divmod(rest, 60_000)
     s, mmm = divmod(rest, 1000)
-    return f"{h:02d}:{m:02d}:{s:02d}.{mmm:03d}"
+    return f"{h:02d}:{m:02d}:{s:02d},{mmm:03d}"
+
+
+_CLOCK_RE = re.compile(r"^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[,.](\d{1,3}))?\s*$")
+
+
+def parse_clock(text: str) -> int | None:
+    """``"00:01:02,345"`` → 62345. Chấp nhận dấu phẩy hoặc chấm, bỏ được giờ (``"1:02,5"`` = 62500 ms).
+    Sai định dạng (phút/giây ≥ 60…) → ``None``."""
+    m = _CLOCK_RE.match(text)
+    if m is None:
+        return None
+    h, mi, se, frac = m.groups()
+    if int(mi) >= 60 or int(se) >= 60:
+        return None
+    ms = int((frac or "0").ljust(3, "0"))
+    return ((int(h or 0) * 60 + int(mi)) * 60 + int(se)) * 1000 + ms
 
 
 def format_seconds(ms: int) -> str:

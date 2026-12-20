@@ -24,9 +24,11 @@ from app.domain.models import (
     Word,
 )
 
+from app.infra.storage.migrations import migrate
+
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3  # v2 (Vòng 2): vocabulary_term · v3 (Vòng 2): cue.edited_at, edit_log
 _SCHEMA_FILE = Path(__file__).with_name("schema.sql")
 
 _NOT_A_PROJECT = "Tệp này không phải tệp dự án SubStudio hoặc đã bị hỏng."
@@ -55,8 +57,8 @@ class SqliteProjectRepository:
         return conn
 
     @classmethod
-    def create(cls, db_path: Path, project: Project) -> SqliteProjectRepository:
-        """Tạo tệp CSDL mới và ghi dự án. Tệp đã tồn tại → AppError."""
+    def create(cls, db_path: Path, project: Project, media: MediaFile | None = None) -> SqliteProjectRepository:
+        """Tạo tệp CSDL mới, ghi dự án (và video nếu có) trong MỘT giao dịch. Tệp đã tồn tại → AppError."""
         db_path = Path(db_path)
         if db_path.exists():
             raise AppError("Thư mục này đã chứa một dự án.", detail=f"{db_path} đã tồn tại")
@@ -66,13 +68,17 @@ class SqliteProjectRepository:
             conn.executescript("BEGIN;\n" + _SCHEMA_FILE.read_text(encoding="utf-8") + "\nCOMMIT;")
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             r = project.rules
-            conn.execute(
+            conn.execute("BEGIN")
+            cur = conn.execute(
                 """INSERT INTO project (name, created_at, updated_at, schema_version, max_chars_per_line, max_lines,
                        min_duration_ms, max_duration_ms, max_cps, min_gap_ms, pause_ms)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (project.name, project.created_at, project.updated_at, SCHEMA_VERSION, r.max_chars_per_line,
                  r.max_lines, r.min_duration_ms, r.max_duration_ms, r.max_cps, r.min_gap_ms, r.pause_ms),
             )  # fmt: skip
+            if media is not None:
+                cls._insert_media(conn, int(cur.lastrowid or 0), media)
+            conn.execute("COMMIT")
         except Exception:
             conn.close()
             db_path.unlink(missing_ok=True)
@@ -100,7 +106,15 @@ class SqliteProjectRepository:
         if version < 1:
             conn.close()
             raise AppError(_NOT_A_PROJECT, detail=f"user_version={version}")
-        # (Chỗ chạy migration khi SCHEMA_VERSION tăng: version < SCHEMA_VERSION.)
+        if version < SCHEMA_VERSION:
+            try:
+                migrate(conn, db_path, version, SCHEMA_VERSION)
+            except (sqlite3.DatabaseError, OSError) as exc:
+                conn.close()
+                raise AppError(
+                    "Không nâng cấp được dự án lên phiên bản mới. Dự án vẫn giữ nguyên như cũ.",
+                    detail=f"migrate v{version}->v{SCHEMA_VERSION}: {exc!r}",
+                ) from exc
         try:
             repo = cls(conn, db_path)
         except (sqlite3.DatabaseError, AppError):
@@ -190,21 +204,42 @@ class SqliteProjectRepository:
             audio_codec=r["audio_codec"], has_audio=bool(r["has_audio"]),
         )  # fmt: skip
 
+    @staticmethod
+    def _insert_media(c: sqlite3.Connection, project_id: int, media: MediaFile) -> None:
+        c.execute(
+            """INSERT INTO media_file (project_id, path, file_size, mtime, duration_ms, width, height, fps,
+                   video_codec, audio_codec, has_audio) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (project_id, str(media.path), media.file_size, media.mtime, media.duration_ms,
+             media.width, media.height, media.fps, media.video_codec, media.audio_codec, int(media.has_audio)),
+        )  # fmt: skip
+
     def set_media(self, media: MediaFile) -> None:
         try:
             with self._tx() as c:
-                c.execute(
-                    """INSERT INTO media_file (project_id, path, file_size, mtime, duration_ms, width, height, fps,
-                           video_codec, audio_codec, has_audio) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (self._project_id, str(media.path), media.file_size, media.mtime, media.duration_ms,
-                     media.width, media.height, media.fps, media.video_codec, media.audio_codec, int(media.has_audio)),
-                )  # fmt: skip
+                self._insert_media(c, self._project_id, media)
         except sqlite3.IntegrityError as exc:
             if "media_file.project_id" in str(exc):
                 raise AppError(
                     "Dự án này đã có video. Muốn dùng video khác, hãy tạo dự án mới.", detail=repr(exc)
                 ) from exc
             raise
+
+    # ------------------------------------------------------------ từ điển dự án
+
+    def get_vocabulary(self) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT term FROM vocabulary_term WHERE project_id = ? ORDER BY position", (self._project_id,)
+            ).fetchall()
+        return [r["term"] for r in rows]
+
+    def set_vocabulary(self, terms: Sequence[str]) -> None:
+        with self._tx() as c:
+            c.execute("DELETE FROM vocabulary_term WHERE project_id = ?", (self._project_id,))
+            c.executemany(
+                "INSERT INTO vocabulary_term (project_id, position, term) VALUES (?, ?, ?)",
+                [(self._project_id, i, t) for i, t in enumerate(terms)],
+            )
 
     # ------------------------------------------------------------ run
 
@@ -317,13 +352,85 @@ class SqliteProjectRepository:
 
     # ------------------------------------------------------------ cue
 
+    @staticmethod
+    def _row_to_cue(r: sqlite3.Row) -> Cue:
+        return Cue(r["id"], r["start_ms"], r["end_ms"], r["text"], CueSource(r["source"]), r["segment_id"],
+                   bool(r["needs_review"]), r["edited_at"])  # fmt: skip
+
     def list_cues(self) -> list[Cue]:
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM cue WHERE project_id = ? ORDER BY start_ms, id", (self._project_id,)
             ).fetchall()
-        return [
-            Cue(r["id"], r["start_ms"], r["end_ms"], r["text"], CueSource(r["source"]), r["segment_id"],
-                bool(r["needs_review"]))
-            for r in rows
-        ]  # fmt: skip
+        return [self._row_to_cue(r) for r in rows]
+
+    # ------------------------------------------------------------ biên tập (Vòng 2, C3)
+
+    def apply_cue_changes(
+        self, delete_ids: Sequence[int], upserts: Sequence[Cue], log: tuple[int, str, str] | None = None
+    ) -> list[Cue]:
+        """Trong MỘT giao dịch: xóa các cue ``delete_ids``, ghi ``upserts`` (id None → thêm mới; có id → ghi đè đúng id
+        đó, kể cả khi dòng đã bị xóa — dùng cho hoàn tác), và một dòng ``edit_log`` ``(at_ms, action, command)``.
+
+        ``run_id`` của cue suy ra từ ``segment_id`` (segment thuộc lần chạy nào). Segment/word không bị chạm tới.
+        Trả về ``upserts`` theo đúng thứ tự, đã có id.
+        """
+        saved: list[Cue] = []
+        with self._tx() as c:
+            if delete_ids:
+                c.executemany("DELETE FROM cue WHERE project_id = ? AND id = ?",
+                              [(self._project_id, i) for i in delete_ids])  # fmt: skip
+            for cue in upserts:
+                values = (self._project_id, cue.segment_id, cue.segment_id, cue.start_ms, cue.end_ms, cue.text,
+                          cue.source.value, int(cue.needs_review), cue.edited_at)  # fmt: skip
+                if cue.id is None:
+                    cur = c.execute(
+                        """INSERT INTO cue (project_id, run_id, segment_id, start_ms, end_ms, text, source,
+                               needs_review, edited_at)
+                           VALUES (?, (SELECT run_id FROM segment WHERE id = ?), ?, ?, ?, ?, ?, ?, ?)""",
+                        values,
+                    )
+                    new_id = int(cur.lastrowid or 0)
+                else:
+                    c.execute(
+                        """INSERT OR REPLACE INTO cue (id, project_id, run_id, segment_id, start_ms, end_ms, text,
+                               source, needs_review, edited_at)
+                           VALUES (?, ?, (SELECT run_id FROM segment WHERE id = ?), ?, ?, ?, ?, ?, ?, ?)""",
+                        (cue.id, *values),
+                    )
+                    new_id = cue.id
+                saved.append(Cue(new_id, cue.start_ms, cue.end_ms, cue.text, cue.source, cue.segment_id,
+                                 cue.needs_review, cue.edited_at))  # fmt: skip
+            if log is not None:
+                at_ms, action, command = log
+                c.execute(
+                    "INSERT INTO edit_log (project_id, at_ms, action, command, cue_count) VALUES (?, ?, ?, ?, ?)",
+                    (self._project_id, at_ms, action, command, len(set(delete_ids)) + len(upserts)),
+                )
+                c.execute("UPDATE project SET updated_at = ? WHERE id = ?", (at_ms, self._project_id))
+        return saved
+
+    def get_cue_words(self, cue: Cue) -> list[tuple[int, Word]]:
+        """Các từ AI (kèm id segment) thuộc lần chạy sinh ra ``cue`` và bắt đầu trong ``[start_ms, end_ms)``."""
+        if cue.segment_id is None:
+            return []
+        with self._lock:
+            rows = self._conn.execute(
+                """SELECT w.segment_id, w.idx, w.start_ms, w.end_ms, w.text, w.probability
+                   FROM word w JOIN segment s ON s.id = w.segment_id
+                   WHERE s.run_id = (SELECT run_id FROM segment WHERE id = ?)
+                     AND w.start_ms >= ? AND w.start_ms < ?
+                   ORDER BY w.start_ms, s.idx, w.idx""",
+                (cue.segment_id, cue.start_ms, cue.end_ms),
+            ).fetchall()
+        return [(r["segment_id"], Word(r["idx"], r["start_ms"], r["end_ms"], r["text"], r["probability"]))
+                for r in rows]  # fmt: skip
+
+    def list_edit_log(self) -> list[tuple[int, str, str, int]]:
+        """``(at_ms, action, command, cue_count)`` theo thời gian."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT at_ms, action, command, cue_count FROM edit_log WHERE project_id = ? ORDER BY at_ms, id",
+                (self._project_id,),
+            ).fetchall()
+        return [(r["at_ms"], r["action"], r["command"], r["cue_count"]) for r in rows]

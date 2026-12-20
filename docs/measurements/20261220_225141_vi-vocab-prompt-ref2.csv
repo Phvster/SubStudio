@@ -1,0 +1,3 @@
+﻿timestamp,tag,clip,language,model,initial_prompt,hotwords,duration_s,load_s,asr_s,rtf,wer,wer_s,wer_d,wer_i,wer_n,cer,cer_s,cer_d,cer_i,cer_n,detected_language,cues,needs_review_pct,cps_high_pct,short_cues_lt_1s,violations_pct
+20261220_225141,vi-vocab-prompt-ref2,vietnamese,vi,small,"Rizin, Sekihara, Hamada, Akira Shibata, Chiba.",,41.32,1.72,13.9,0.337,0.1615,21,0,0,130,0.0823,24,7,7,462,vi,13,46.2,46.2,0,0.0
+20261220_225141,vi-vocab-prompt-ref2,vietnamese,vi,large-v3-turbo,"Rizin, Sekihara, Hamada, Akira Shibata, Chiba.",,41.32,4.1,20.48,0.496,0.1,13,0,0,130,0.0455,13,5,3,462,vi,12,16.7,50.0,0,0.0

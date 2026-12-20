@@ -1,0 +1,28 @@
+# vietnamese | large-v3-turbo | WER 13.4% | CER 8.0% | RTF 0.479
+
+## Nhận dạng
+Tự cố xảy ra khi hiệp 3 chỉ còn 9 giây, Hamada quật Sekihara xuống sàn khiến phần sau đầu đối thủ đập mạnh xuống thảm. Hamada tung thêm 8 đòn lúc Sekihara nằm sàn trước khi trọng cài Akira Shibata can thiệp. Theo bên bảng của Rizin, Hamada thắng độc ao kỹ thuật ở phút thứ 4 giây 56 hiệp 3 khi trận đấu chỉ còn 4 giây. Sekihara được đưa khỏi vò đài bằng cáng và chuyển đến một trung tâm cấp cứu ở tỉnh Chiba. Theo Rizin, ánh mắt ý thức do tụt máu dưới mạng cứng cấp tính và được phẫu thuật khẩn cấp. Tình trạng đột cuộc sống đi vào sáng hôm sau của các bác sĩ phải mổ lần 2. Sekihara không hồi tỉnh.
+
+## Tham chiếu
+Sự cố xảy ra khi hiệp 3 còn 9 giây. Hamada quật Sekihara xuống sàn, khiến phần sau đầu đối thủ đập mạnh xuống thảm. Hamada tung thêm 8 đòn lúc Sekihara nằm sàn, trước khi trọng tài Akira Shibata can thiệp. Theo biên bản của Rizin, Hamada thắng knock-out kỹ thuật ở phút 4 giây 56 hiệp 3, khi trận đấu chỉ còn 4 giây.
+
+Sekihara được đưa khỏi võ đài bằng cáng và chuyển đến một trung tâm cấp cứu ở Chiba. Theo Rizin, anh mất ý thức do tụ máu dưới màng cứng cấp tính và được phẫu thuật khẩn cấp. Tình trạng đột ngột xấu đi vào sáng hôm sau, buộc các bác sĩ phải mổ lần 2. Sekihara không hồi tỉnh.
+
+## Từ sai (S thay thế, D thiếu, I thừa)
+  S  sự → tự
+  I  ∅ → chỉ
+  S  tài → cài
+  S  biên → bên
+  S  bản → bảng
+  S  knock → độc
+  S  out → ao
+  I  ∅ → thứ
+  S  võ → vò
+  I  ∅ → tỉnh
+  S  anh → ánh
+  S  mất → mắt
+  S  tụ → tụt
+  S  màng → mạng
+  S  ngột → cuộc
+  S  xấu → sống
+  S  buộc → của

@@ -10,7 +10,9 @@ from dataclasses import dataclass, field
 
 from app.domain.errors import AppError, OperationCancelled
 from app.domain.models import Cue, RunStatus, Segment, TranscriptionRun
+from app.domain.vocabulary import HintMode, build_hints
 from app.infra.asr.base import IAsrEngine
+from app.infra.asr.base import default_model_for as default_model_for  # cho UI (không gọi infra)
 from app.services.common import CancelCheck, Clock, ProgressCallback, epoch_ms, monotonic_ms
 from app.services.media_service import MediaService
 from app.services.project_service import ProjectContext
@@ -53,8 +55,11 @@ class TranscriptionService:
         language: str | None,
         on_progress: ProgressCallback | None = None,
         should_cancel: CancelCheck | None = None,
+        hint_mode: HintMode = HintMode.BOTH,
     ) -> TranscriptionResult:
         """Tạo phụ đề cho video của dự án. ``language=None`` = tự nhận diện.
+
+        Từ điển dự án (nếu có) được truyền cho bộ nhận dạng theo ``hint_mode`` và ghi vào ``run.params``.
 
         Thành công: run ``done``, segment/word thêm mới, cue được thay toàn bộ — trong MỘT giao dịch.
         Hủy (``OperationCancelled``) hoặc lỗi (``AppError``): ghi run ``cancelled``/``failed``, dữ liệu cũ giữ nguyên,
@@ -99,9 +104,13 @@ class TranscriptionService:
                 report(_EXTRACT_SHARE + (1 - _EXTRACT_SHARE) * fraction, f"Đang nhận dạng… ({count} đoạn)")
 
             t = self._timer()
+            hints = build_hints(ctx.repo.get_vocabulary(), hint_mode)
+            if hints.dropped_terms:
+                logger.warning("Từ điển quá dài, bỏ %d mục cuối: %s", len(hints.dropped_terms), hints.dropped_terms)
             segments, info = self._engine.transcribe(
-                audio, language, on_segment=on_segment, should_cancel=cancelled, model_name=model_name
-            )
+                audio, language, on_segment=on_segment, should_cancel=cancelled, model_name=model_name,
+                initial_prompt=hints.initial_prompt, hotwords=hints.hotwords,
+            )  # fmt: skip
             timings["asr"] = self._timer() - t
             if cancelled():
                 raise OperationCancelled()
@@ -115,7 +124,8 @@ class TranscriptionService:
             report(1.0, "Đang lưu kết quả…")
             run.language = info.language
             run.params = {**info.params, "language_requested": language,
-                          "language_probability": info.language_probability}  # fmt: skip
+                          "language_probability": info.language_probability,
+                          "vocabulary_mode": str(hint_mode), "vocabulary_terms": list(hints.used_terms)}  # fmt: skip
             run.finished_at = self._clock()
             run.elapsed_ms = self._timer() - t_start
             t = self._timer()

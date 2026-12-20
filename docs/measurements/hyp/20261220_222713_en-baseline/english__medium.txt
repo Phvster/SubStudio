@@ -1,0 +1,11 @@
+# english | medium | WER 4.8% | CER 2.7% | RTF 0.306
+
+## Nhận dạng
+For the first time since the Cold War, the prospect of the post-European conflict with Russia has reached the top of the political agenda, with regular public messaging from Western and Russian politicians and intelligence officials about the potential for conflict.
+
+## Tham chiếu
+For the first time since the cold war, the prospect of a broad European conflict with Russia has reached the top of the political agenda, with regular public messaging from western and Russian politicians and intelligence officials about the potential for conflict.
+
+## Từ sai (S thay thế, D thiếu, I thừa)
+  S  a → the
+  S  broad → post

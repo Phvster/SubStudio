@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
-from app.domain.models import Cue, MediaFile, Project, RunStatus, Segment, TranscriptionRun
+from app.domain.models import Cue, MediaFile, Project, RunStatus, Segment, TranscriptionRun, Word
 
 
 class IProjectRepository(Protocol):
@@ -23,6 +23,14 @@ class IProjectRepository(Protocol):
 
     def set_media(self, media: MediaFile) -> None:
         """Gắn video cho dự án. Dự án đã có video → AppError (không cho thay video)."""
+        ...
+
+    def get_vocabulary(self) -> list[str]:
+        """Từ điển dự án theo thứ tự người dùng nhập."""
+        ...
+
+    def set_vocabulary(self, terms: Sequence[str]) -> None:
+        """Thay toàn bộ từ điển trong một giao dịch (``terms`` đã chuẩn hóa)."""
         ...
 
     def start_run(self, run: TranscriptionRun) -> TranscriptionRun:
@@ -46,5 +54,17 @@ class IProjectRepository(Protocol):
     def get_segments(self, run_id: int) -> list[Segment]: ...
 
     def list_cues(self) -> list[Cue]: ...
+
+    def apply_cue_changes(
+        self, delete_ids: Sequence[int], upserts: Sequence[Cue], log: tuple[int, str, str] | None = None
+    ) -> list[Cue]:
+        """Một giao dịch: xóa ``delete_ids``, ghi ``upserts`` (giữ id nếu có), ghi ``edit_log``. Trả về cue đã có id."""
+        ...
+
+    def get_cue_words(self, cue: Cue) -> list[tuple[int, Word]]:
+        """Từ AI ``(segment_id, Word)`` của lần chạy sinh ra cue, nằm trong khoảng thời gian của cue."""
+        ...
+
+    def list_edit_log(self) -> list[tuple[int, str, str, int]]: ...
 
     def close(self) -> None: ...

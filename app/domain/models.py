@@ -162,6 +162,12 @@ class Cue:
     source: CueSource = CueSource.AI
     segment_id: int | None = None  # segment chứa từ ĐẦU TIÊN của cue
     needs_review: bool = False
+    edited_at: int | None = None  # epoch ms lần người dùng sửa gần nhất; None = chưa sửa (Vòng 2, quyết định 3)
+
+    @property
+    def is_edited(self) -> bool:
+        """Đã bị người dùng chỉnh (nội dung, giờ, tách/gộp…) — dùng để cảnh báo trước khi nhận dạng lại."""
+        return self.source is CueSource.MANUAL or self.edited_at is not None
 
     @property
     def duration_ms(self) -> int:

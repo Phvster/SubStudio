@@ -89,8 +89,11 @@ class FakeAsrEngine:
     def load(self, model_name: str) -> None:
         self.loaded.append(model_name)
 
-    def transcribe(self, audio_path, language, on_segment=None, should_cancel=None, *, model_name="small"):
-        self.transcribe_calls.append({"audio": Path(audio_path), "language": language, "model": model_name})
+    def transcribe(self, audio_path, language, on_segment=None, should_cancel=None, *, model_name="small",
+                   initial_prompt=None, hotwords=None):  # fmt: skip
+        self.transcribe_calls.append({"audio": Path(audio_path), "language": language, "model": model_name,
+                                      "initial_prompt": initial_prompt, "hotwords": hotwords})  # fmt: skip
+        extra = {k: v for k, v in (("initial_prompt", initial_prompt), ("hotwords", hotwords)) if v}
         out: list[Segment] = []
         end = self.segments[-1].end_ms if self.segments else 1
         for i, seg in enumerate(self.segments):
@@ -103,4 +106,4 @@ class FakeAsrEngine:
                 on_segment(seg, seg.end_ms / end)
             if should_cancel is not None and should_cancel():
                 raise OperationCancelled()
-        return out, AsrInfo(self.name, model_name, language or self.language, 0.95, end, self.params())
+        return out, AsrInfo(self.name, model_name, language or self.language, 0.95, end, {**self.params(), **extra})

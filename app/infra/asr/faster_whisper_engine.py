@@ -17,6 +17,7 @@ from app.domain.text import normalize_text
 from app.domain.timeutil import seconds_to_ms
 from app.infra.asr.base import (
     DEFAULT_MODEL,
+    KNOWN_MODELS,
     SUPPORTED_MODELS,
     AsrInfo,
     CancelCheck,
@@ -129,14 +130,24 @@ class FasterWhisperEngine:
     def is_loaded(self, model_name: str) -> bool:
         return (model_name, COMPUTE_TYPE) in self._models
 
+    def local_model_dir(self, model_name: str) -> Path | None:
+        """Mô hình CTranslate2 đã chuyển đổi sẵn trong ``models_dir/<tên>/`` (vd. phowhisper-small-ct2), nếu có."""
+        candidate = self._models_dir / model_name
+        return candidate if "/" not in model_name and (candidate / "model.bin").is_file() else None
+
     def is_downloaded(self, model_name: str) -> bool:
-        """Có thư mục cache HuggingFace của mô hình (``models--Systran--faster-whisper-<tên>``) với tệp model.bin."""
-        repo_dir = self._models_dir / f"models--Systran--faster-whisper-{model_name}"
-        return self.is_loaded(model_name) or any(repo_dir.glob("snapshots/*/model.bin"))
+        """Đã có trên máy: thư mục cục bộ có model.bin, hoặc cache HuggingFace ``models--*--faster-whisper-<tên>``."""
+        if self.is_loaded(model_name) or self.local_model_dir(model_name) is not None:
+            return True
+        return any(self._models_dir.glob(f"models--*--faster-whisper-{model_name}/snapshots/*/model.bin"))
 
     def load(self, model_name: str) -> None:
-        """Nạp mô hình. Thử bản đã có trong ``models_dir`` trước (không dùng mạng); chưa có mới tải về."""
-        if model_name not in SUPPORTED_MODELS:
+        """Nạp mô hình. Thử bản đã có trong ``models_dir`` trước (không dùng mạng); chưa có mới tải về.
+
+        Chấp nhận: tên trong ``KNOWN_MODELS`` hoặc tên một thư mục mô hình đã chuyển đổi trong ``models_dir``.
+        """
+        local_dir = self.local_model_dir(model_name)
+        if model_name not in KNOWN_MODELS and local_dir is None:
             raise AppError(
                 f"Mô hình '{model_name}' không được hỗ trợ. Hãy chọn: {', '.join(SUPPORTED_MODELS)}.",
                 detail=f"model_name={model_name!r}",
@@ -146,6 +157,15 @@ class FasterWhisperEngine:
             return
         self._models_dir.mkdir(parents=True, exist_ok=True)
         root = str(self._models_dir)
+        if local_dir is not None:
+            try:
+                self._models[key] = self._factory(str(local_dir), DEVICE, COMPUTE_TYPE, root, True)
+            except Exception as exc:
+                logger.exception("Không nạp được mô hình cục bộ %s", local_dir)
+                raise AppError(f"Không nạp được mô hình '{model_name}'. Thư mục mô hình có thể bị hỏng.",
+                               detail=repr(exc)) from exc  # fmt: skip
+            logger.info("Đã nạp mô hình cục bộ %s", local_dir)
+            return
         try:
             model = self._factory(model_name, DEVICE, COMPUTE_TYPE, root, True)
             logger.info("Đã nạp mô hình %s từ %s", model_name, root)
@@ -171,7 +191,10 @@ class FasterWhisperEngine:
         should_cancel: CancelCheck | None = None,
         *,
         model_name: str = DEFAULT_MODEL,
+        initial_prompt: str | None = None,
+        hotwords: str | None = None,
     ) -> tuple[list[Segment], AsrInfo]:
+        """``initial_prompt``/``hotwords``: gợi ý từ vựng (từ điển dự án) cho bộ giải mã; None = không dùng."""
         audio_path = Path(audio_path)
         if not audio_path.is_file():
             raise AppError(f"Không tìm thấy tệp âm thanh: {audio_path}", detail="audio_path.is_file() == False")
@@ -181,6 +204,11 @@ class FasterWhisperEngine:
 
         model = self._models[(model_name, COMPUTE_TYPE)]
         audio = read_wav_16k_mono(audio_path)
+        extra: dict[str, Any] = {}
+        if initial_prompt:
+            extra["initial_prompt"] = initial_prompt
+        if hotwords:
+            extra["hotwords"] = hotwords
         try:
             # Lưu ý: lời gọi này đã chạy VAD và nhận diện ngôn ngữ trước khi trả generator.
             raw_segments, raw_info = model.transcribe(
@@ -189,6 +217,7 @@ class FasterWhisperEngine:
                 beam_size=BEAM_SIZE,
                 vad_filter=True,
                 word_timestamps=True,
+                **extra,
             )
         except Exception as exc:
             logger.exception("faster-whisper lỗi khi bắt đầu nhận dạng %s", audio_path)
@@ -225,6 +254,6 @@ class FasterWhisperEngine:
                 float(raw_info.language_probability) if raw_info.language_probability is not None else None
             ),
             duration_ms=duration_ms,
-            params=self.params(),
+            params={**self.params(), **extra},
         )
         return segments, info

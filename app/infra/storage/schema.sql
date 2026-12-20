@@ -83,6 +83,7 @@ CREATE TABLE cue (
     text          TEXT    NOT NULL,
     source        TEXT    NOT NULL CHECK (source IN ('ai', 'manual', 'imported')),
     needs_review  INTEGER NOT NULL DEFAULT 0 CHECK (needs_review IN (0, 1)),
+    edited_at     INTEGER,  -- v3: epoch ms lần người dùng sửa gần nhất, NULL = chưa sửa
     CHECK (end_ms > start_ms)
 );
 
@@ -90,3 +91,23 @@ CREATE INDEX idx_segment_run ON segment (run_id, idx);
 CREATE INDEX idx_word_segment ON word (segment_id, idx);
 CREATE INDEX idx_cue_project_start ON cue (project_id, start_ms);
 CREATE INDEX idx_run_project ON transcription_run (project_id, started_at);
+
+-- Từ điển dự án (lược đồ v2, Vòng 2 A3): tên riêng/thuật ngữ gợi ý cho bộ nhận dạng, theo thứ tự người dùng nhập.
+-- Giữ ĐỒNG BỘ với migration v1→v2 trong migrations.py (test so sánh lược đồ mới tạo và lược đồ sau migration).
+CREATE TABLE vocabulary_term (
+    id          INTEGER PRIMARY KEY,
+    project_id  INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    position    INTEGER NOT NULL CHECK (position >= 0),
+    term        TEXT    NOT NULL CHECK (length(term) > 0),
+    UNIQUE (project_id, position)
+);
+
+-- Nhật ký thao tác biên tập (lược đồ v3): mỗi lần làm/hoàn tác/làm lại một dòng → đo thời gian & số thao tác sửa.
+CREATE TABLE edit_log (
+    id          INTEGER PRIMARY KEY,
+    project_id  INTEGER NOT NULL REFERENCES project (id) ON DELETE CASCADE,
+    at_ms       INTEGER NOT NULL,
+    action      TEXT    NOT NULL CHECK (action IN ('do', 'undo', 'redo')),
+    command     TEXT    NOT NULL,
+    cue_count   INTEGER NOT NULL CHECK (cue_count >= 0)
+);

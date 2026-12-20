@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping
+from datetime import datetime
 from pathlib import Path
 
 from app.domain.errors import AppError
@@ -40,6 +41,11 @@ class ExportService:
         media = ctx.repo.get_media()
         stem = media.path.stem if media else ctx.project.name
         return ctx.exports_dir / f"{safe_filename(stem)}{self._writer(fmt).extension}"
+
+    def backup_path(self, ctx: ProjectContext, fmt: str, now: datetime) -> Path:
+        """Bản lưu trước khi nhận dạng lại: ``exports/<tên>_truoc-nhan-dang-lai_<YYYYmmdd-HHMMSS>.srt`` (C4)."""
+        default = self.default_path(ctx, fmt)
+        return default.with_name(f"{default.stem}_truoc-nhan-dang-lai_{now:%Y%m%d-%H%M%S}{default.suffix}")
 
     def export(self, ctx: ProjectContext, fmt: str, dst: Path | None = None) -> Path:
         writer = self._writer(fmt)

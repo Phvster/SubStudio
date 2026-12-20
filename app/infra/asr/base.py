@@ -13,8 +13,18 @@ from app.domain.models import Segment
 SegmentCallback = Callable[[Segment, float], None]
 CancelCheck = Callable[[], bool]
 
-SUPPORTED_MODELS: tuple[str, ...] = ("tiny", "base", "small", "medium")
+# Hiện trong giao diện. large-v3-turbo thêm ở Vòng 2 (quyết định 9, số đo trong docs/devlog.md).
+SUPPORTED_MODELS: tuple[str, ...] = ("tiny", "base", "small", "medium", "large-v3-turbo")
+# Engine còn nạp được (dùng cho thí nghiệm / scripts/measure.py); đã kiểm tra trong faster_whisper/utils.py 1.2.1.
+KNOWN_MODELS: tuple[str, ...] = (*SUPPORTED_MODELS, "large-v3")
 DEFAULT_MODEL = "small"
+# Mặc định theo ngôn ngữ (Vòng 2): tiếng Việt WER small 18,9% → turbo 10,2%, RTF 0,45 ≤ 1.
+DEFAULT_MODEL_BY_LANGUAGE: dict[str, str] = {"vi": "large-v3-turbo"}
+
+
+def default_model_for(language: str | None) -> str:
+    """Mô hình mặc định cho ngôn ngữ (``None`` = tự động → ``DEFAULT_MODEL``)."""
+    return DEFAULT_MODEL_BY_LANGUAGE.get(language or "", DEFAULT_MODEL)
 
 
 @dataclass(frozen=True)
@@ -54,6 +64,8 @@ class IAsrEngine(Protocol):
         should_cancel: CancelCheck | None = None,
         *,
         model_name: str = DEFAULT_MODEL,
+        initial_prompt: str | None = None,
+        hotwords: str | None = None,
     ) -> tuple[list[Segment], AsrInfo]:
         """Nhận dạng toàn bộ tệp. ``language=None`` = tự nhận diện.
 

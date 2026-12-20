@@ -1,5 +1,6 @@
 # Môi trường
 .venv/
+.venv-convert/
 __pycache__/
 *.py[cod]
 .pytest_cache/

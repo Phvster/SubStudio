@@ -41,14 +41,22 @@ class MediaService:
     def probe(self, path: Path) -> MediaFile:
         return self._probe.probe(Path(path))
 
+    def probe_for_import(self, path: Path) -> MediaFile:
+        """Đọc thông tin video và kiểm tra có âm thanh — gọi TRƯỚC khi tạo thư mục dự án (B2)."""
+        path = Path(path)
+        if not path.is_file():
+            raise AppError(f"Không tìm thấy tệp video: {path}", detail="không phải tệp")
+        media = self._probe.probe(path)
+        if not media.has_audio:
+            raise AppError(NO_AUDIO_MSG, detail=f"{media.path}: không có luồng âm thanh")
+        return media
+
     def import_media(self, ctx: ProjectContext, path: Path) -> MediaFile:
-        """Gắn video cho dự án (chỉ một lần). Video không có âm thanh → AppError (quyết định 2)."""
+        """Gắn video cho dự án CŨ chưa có video (dự án tạo ở Vòng 1). Dự án mới gắn video ngay khi tạo."""
         if ctx.repo.get_media() is not None:
             raise AppError("Dự án này đã có video. Muốn dùng video khác, hãy tạo dự án mới.",
                            detail="media_file đã tồn tại")  # fmt: skip
-        media = self._probe.probe(Path(path))
-        if not media.has_audio:
-            raise AppError(NO_AUDIO_MSG, detail=f"{media.path}: không có luồng âm thanh")
+        media = self.probe_for_import(path)
         ctx.repo.set_media(media)
         ctx.repo.touch(self._clock())
         logger.info("Đã nhập video %s (%d ms)", media.path, media.duration_ms)
