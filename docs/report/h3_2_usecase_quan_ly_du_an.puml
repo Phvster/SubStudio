@@ -3,6 +3,9 @@ title Phân rã ca sử dụng: Quản lý dự án
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 left to right direction
 actor "Người dùng" as U
 rectangle "SubStudio" {
@@ -11,7 +14,7 @@ rectangle "SubStudio" {
   usecase "Mở dự án" as B
   usecase "Mở dự án gần đây" as C
   usecase "UC02 Nhập video" as UC02
-  usecase "Liên kết lại video" as R
+  usecase "Liên kết lại video\n(khi không thấy tệp\nhoặc tệp đã đổi)" as R
   usecase "UC11 Quản lý từ điển dự án" as UC11
 }
 U --> UC01
@@ -20,6 +23,5 @@ UC01 <|-- A
 UC01 <|-- B
 B <|-- C
 A ..> UC02 : <<include>>
-R ..> UC01 : <<extend>>
-note right of R : Khi không thấy tệp video\nhoặc tệp đã thay đổi
+UC01 <.. R : <<extend>>
 @enduml

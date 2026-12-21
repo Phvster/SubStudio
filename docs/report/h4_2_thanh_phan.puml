@@ -3,6 +3,9 @@ title Biểu đồ thành phần
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 component "Giao diện\n(PySide6)" as UI
 component "Services" as SV
 component "FasterWhisperEngine" as ASR
@@ -21,11 +24,11 @@ SV ..> I2
 SV ..> I3
 SV ..> I4
 SV ..> I5
-ASR -up- I1
+ASR -up-- I1
 MED -up- I2
-DB -up- I3
+DB -up-- I3
 SUB -up- I4
-NLP -up- I5
+NLP -up-- I5
 component "faster-whisper\n(CTranslate2)" as FW
 component "ffmpeg.exe\nffprobe.exe" as FF
 database "project.db" as F

@@ -3,6 +3,7 @@ title Biểu đồ ca sử dụng tổng quát
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
 left to right direction
 actor "Người dùng" as U
 rectangle "SubStudio" {

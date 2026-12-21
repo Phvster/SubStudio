@@ -3,6 +3,8 @@ title Biểu đồ hoạt động: Tạo phụ đề tự động
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+|Luồng giao diện|
 start
 if (Mô hình đã có trên máy?) then (chưa)
   if (Đồng ý tải và tải thành công?) then (không)
@@ -12,26 +14,35 @@ if (Mô hình đã có trên máy?) then (chưa)
   endif
 else (có)
 endif
-:Ghi lần chạy ""running"";
-partition "Thực hiện trong luồng nền" {
-  :Trích âm thanh 16 kHz mono (hoặc dùng cache);
-  :Nạp mô hình;
-  repeat
-    :Nhận dạng một đoạn, báo tiến trình;
-    note right: Cờ hủy được kiểm tra sau mỗi đoạn
-  repeat while (Còn đoạn và chưa bấm Hủy?) is (có) not (không)
-}
+|Luồng nền|
+:Ghi lần chạy (running);
+:Trích âm thanh hoặc dùng cache,
+nạp mô hình;
+repeat
+  :Nhận dạng một đoạn,
+  báo tiến trình;
+repeat while (Còn đoạn và chưa bấm Hủy?) is (có) not (không)
 if (Người dùng đã hủy?) then (có)
-  :Ghi ""cancelled"", giữ nguyên phụ đề cũ;
+  :Ghi cancelled,
+  giữ phụ đề cũ;
+  |Luồng giao diện|
   stop
-elseif (Có lỗi?) then (có)
-  :Ghi ""failed"", giữ nguyên phụ đề cũ;
+else (không)
+endif
+|Luồng nền|
+if (Có lỗi?) then (có)
+  :Ghi failed,
+  giữ phụ đề cũ;
+  |Luồng giao diện|
   :Báo lỗi tiếng Việt;
   stop
 else (không)
 endif
+|Luồng nền|
 :Phân đoạn thành các dòng phụ đề;
-:Lưu đoạn, từ, phụ đề và ""done""\ntrong một giao dịch;
+:Lưu đoạn, từ, phụ đề và trạng thái done
+trong một giao dịch;
+|Luồng giao diện|
 :Hiện bảng phụ đề;
 stop
 @enduml

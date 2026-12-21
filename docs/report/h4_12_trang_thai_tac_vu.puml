@@ -3,6 +3,8 @@ title Biểu đồ trạng thái: Tác vụ nhận dạng
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+hide empty description
+skinparam dpi 200
 [*] --> running : start_run
 state "Đang chạy (running)" as running {
   state "Trích âm thanh" as a

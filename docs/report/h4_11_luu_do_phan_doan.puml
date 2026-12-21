@@ -3,6 +3,7 @@ title Lưu đồ thuật toán phân đoạn phụ đề
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
 start
 :Gộp từ của mọi đoạn theo thời gian;
 :nhóm = rỗng;

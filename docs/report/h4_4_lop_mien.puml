@@ -3,6 +3,9 @@ title Biểu đồ lớp: Lớp Miền
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 hide empty members
 class Project {
   id, name
@@ -60,15 +63,14 @@ enum Severity {
   warning
 }
 Project *-- "1" SegmentationRules
-Project *-- "1" MediaFile
+Project *- "1" MediaFile
 Project *-- "0..*" TranscriptionRun
 Project *-- "0..*" Cue
 TranscriptionRun *-- "0..*" Segment
 Segment *-- "0..*" Word
 Cue "0..*" --> "0..1" Segment : từ đầu tiên thuộc
-ValidationIssue ..> Cue : chỉ ra lỗi của
-TranscriptionRun --> RunStatus
+Cue <.. ValidationIssue : chỉ ra lỗi của
+RunStatus <- TranscriptionRun
 Cue --> CueSource
 ValidationIssue --> Severity
-note bottom of Project : Quan hệ chứa được thể hiện\nqua khóa ngoại trong CSDL
 @enduml

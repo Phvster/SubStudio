@@ -3,6 +3,9 @@ title Phân rã ca sử dụng: Tạo phụ đề tự động
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 left to right direction
 actor "Người dùng" as U
 rectangle "SubStudio" {
@@ -17,7 +20,7 @@ U --> UC03
 UC03 ..> A : <<include>>
 UC03 ..> B : <<include>>
 UC03 ..> C : <<include>>
-D ..> UC03 : <<extend>>
-E ..> UC03 : <<extend>>
+UC03 <.. D : <<extend>>
+UC03 <.. E : <<extend>>
 note right of E : Khi mô hình chưa có trên máy
 @enduml

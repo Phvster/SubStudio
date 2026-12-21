@@ -3,7 +3,9 @@ title Kiến trúc phân lớp
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
-top to bottom direction
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 package "Lớp Giao diện (app/ui)" as UI {
   [MainWindow]
   [EditController]

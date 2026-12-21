@@ -3,6 +3,7 @@ title Phân rã ca sử dụng: Biên tập phụ đề
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
 left to right direction
 actor "Người dùng" as U
 rectangle "SubStudio" {
@@ -28,7 +29,7 @@ UC05 <|-- B
 UC05 <|-- C
 UC05 <|-- D
 UC05 <|-- E
-F ..> UC06 : <<extend>>
-G ..> UC07 : <<extend>>
-H ..> UC07 : <<extend>>
+UC06 <.. F : <<extend>>
+UC07 <.. G : <<extend>>
+UC07 <.. H : <<extend>>
 @enduml

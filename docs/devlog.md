@@ -325,3 +325,10 @@
 - Mã FR/NFR/BR/UC lấy từ `docs/report/REQUIREMENTS.md`; docstring validation đã đổi theo bảng BR mới. Thêm FACTS.md,
   CODE_EXCERPTS.md và 19 sơ đồ PlantUML. Máy có Java nhưng không có plantuml.jar → chưa render PNG, chưa kiểm tra cú pháp bằng công cụ.
 - FR: 15 hoàn thành, 2 một phần (FR-05, FR-20), 4 không làm (FR-15, 17, 18, 19). 533 test xanh. Đóng băng mã, tag `v1.0`.
+
+## 2026-12-21 — Sau v1.0: render sơ đồ PlantUML (chỉ tài liệu, không đổi mã)
+
+- Render 19 sơ đồ ra PNG 200 dpi bằng `tools/plantuml.jar` 1.2026.10 và JDK 23 (gọi thẳng `C:\Program Files\Java\jdk-23\bin\java.exe`
+  vì `java` trong PATH là Java 8, không chạy được). Lệnh, chạy trong `docs/report/`: `java -jar ..\..\tools\plantuml.jar -charset UTF-8 -tpng *.puml`.
+- Sửa nội dung: h3_6 vẽ lại theo hai luồng (phân đoạn và lưu cũng chạy ở luồng nền); h4_13 đánh dấu đúng cột NOT NULL
+  (`params_json`, `started_at`). Bố trí lại các hình rộng để vừa khổ A4 dọc.

@@ -3,6 +3,10 @@ title Biểu đồ triển khai
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+left to right direction
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 node "Máy người dùng (Windows 10/11, chỉ CPU)" {
   folder "Thư mục SubStudio" {
     artifact "SubStudio.exe" as EXE

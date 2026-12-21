@@ -3,8 +3,10 @@ title Biểu đồ lớp: Dịch vụ và Hạ tầng
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 15
+skinparam ranksep 25
 hide empty members
-left to right direction
 package "services" {
   class ProjectService {
     create_project()
@@ -55,11 +57,11 @@ TranscriptionService --> IAsrEngine
 TranscriptionService --> ICompoundDetector
 EditingService --> ICompoundDetector
 ExportService --> ISubtitleWriter
-IProjectRepository <|.. SqliteProjectRepository
+IProjectRepository <|... SqliteProjectRepository
 IAsrEngine <|.. FasterWhisperEngine
-IProbe <|.. FfprobeAdapter
+IProbe <|... FfprobeAdapter
 IAudioExtractor <|.. FfmpegAdapter
-ICompoundDetector <|.. UndertheseaCompoundDetector
+ICompoundDetector <|... UndertheseaCompoundDetector
 ISubtitleWriter <|.. SrtWriter
-ISubtitleWriter <|.. VttWriter
+ISubtitleWriter <|... VttWriter
 @enduml

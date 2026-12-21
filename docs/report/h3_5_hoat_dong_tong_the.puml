@@ -3,6 +3,7 @@ title Biểu đồ hoạt động: Quy trình tổng thể
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
 |Người dùng|
 start
 :Tạo dự án và chọn video;

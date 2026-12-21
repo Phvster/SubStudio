@@ -3,6 +3,8 @@ title Biểu đồ tuần tự: Tạo phụ đề tự động
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam maxMessageSize 130
 actor "Người dùng" as U
 participant MainWindow as W
 participant "TranscriptionWorker\n(QThread)" as K

@@ -3,6 +3,8 @@ title Biểu đồ tuần tự: Đồng bộ phụ đề theo khung hình
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam maxMessageSize 130
 actor "Người dùng" as U
 participant VideoPanel as V
 participant QVideoSink as Q

@@ -3,6 +3,9 @@ title Lược đồ quan hệ cơ sở dữ liệu (v3)
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 30
+skinparam ranksep 50
 hide circle
 skinparam linetype ortho
 entity project {
@@ -26,8 +29,10 @@ entity transcription_run {
   --
   * project_id : INTEGER <<FK>>
   * engine, model_name, status : TEXT
-  language, params_json : TEXT
-  started_at, finished_at, elapsed_ms : INTEGER
+  * params_json : TEXT
+  * started_at : INTEGER
+  language : TEXT
+  finished_at, elapsed_ms : INTEGER
 }
 entity segment {
   * id : INTEGER <<PK>>
@@ -71,8 +76,8 @@ entity edit_log {
 project ||--o| media_file
 project ||--o{ transcription_run
 project ||--o{ cue
-project ||--o{ vocabulary_term
-project ||--o{ edit_log
+project ||---o{ vocabulary_term
+project ||----o{ edit_log
 transcription_run ||--o{ segment
 segment ||--o{ word
 transcription_run |o--o{ cue

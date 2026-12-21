@@ -3,6 +3,8 @@ title Biểu đồ tuần tự: Tách dòng qua QUndoStack
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
+skinparam dpi 200
+skinparam maxMessageSize 130
 actor "Người dùng" as U
 participant MainWindow as W
 participant EditController as C
