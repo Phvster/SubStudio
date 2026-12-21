@@ -79,3 +79,11 @@ class ShiftTimingCommand(CueCommand):
 
 class MarkReviewedCommand(CueCommand):
     pass
+
+
+class ExtendTimingCommand(CueCommand):
+    """"Nới thời gian" (Vòng 3, B2)."""
+
+
+class FixOverlapsCommand(CueCommand):
+    """"Sửa chồng lấn" (Vòng 3, B2)."""

@@ -1,0 +1,26 @@
+@startuml h4_12_trang_thai_tac_vu
+title Biểu đồ trạng thái: Tác vụ nhận dạng
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+[*] --> running : start_run
+state "Đang chạy (running)" as running {
+  state "Trích âm thanh" as a
+  state "Nạp mô hình" as b
+  state "Nhận dạng" as c
+  state "Phân đoạn và lưu" as d
+  [*] --> a
+  a --> b
+  b --> c
+  c --> d
+}
+state "Hoàn thành (done)" as done
+state "Đã hủy (cancelled)" as cancelled
+state "Thất bại (failed)" as failed
+running --> done : complete_run
+running --> cancelled : người dùng hủy
+running --> failed : lỗi, hoặc mở lại dự án\nsau khi ứng dụng bị tắt ngang
+done --> [*]
+cancelled --> [*]
+failed --> [*]
+@enduml

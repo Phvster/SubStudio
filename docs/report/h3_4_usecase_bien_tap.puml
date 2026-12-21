@@ -1,0 +1,34 @@
+@startuml h3_4_usecase_bien_tap
+title Phân rã ca sử dụng: Biên tập phụ đề
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+left to right direction
+actor "Người dùng" as U
+rectangle "SubStudio" {
+  usecase "UC05 Biên tập nội dung" as UC05
+  usecase "Sửa nội dung" as A
+  usecase "Thêm dòng" as B
+  usecase "Xóa dòng" as C
+  usecase "Tách dòng" as D
+  usecase "Gộp dòng" as E
+  usecase "UC06 Điều chỉnh thời gian" as UC06
+  usecase "Đặt mốc theo vị trí phát" as F
+  usecase "UC07 Kiểm tra lỗi phụ đề" as UC07
+  usecase "Nới thời gian" as G
+  usecase "Sửa chồng lấn" as H
+  usecase "UC09 Hoàn tác / làm lại" as UC09
+}
+U --> UC05
+U --> UC06
+U --> UC07
+U --> UC09
+UC05 <|-- A
+UC05 <|-- B
+UC05 <|-- C
+UC05 <|-- D
+UC05 <|-- E
+F ..> UC06 : <<extend>>
+G ..> UC07 : <<extend>>
+H ..> UC07 : <<extend>>
+@enduml

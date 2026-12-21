@@ -1,0 +1,49 @@
+# central | medium | WER 23.1% | CER 11.4% | RTF 0.635
+
+## Nhận dạng
+Trong thế giới hiện nay, nơi thang bạo liên tục vắng lên và lịch tình được lập đầy tương phục khả năng dừa sự tập trung, sâu trở thành một kỳ năng hiểm hói, nhưng vô cùng giả trì khi đọc một quyển sách, dài một bài toàn khỏ, hay là nghe đòn về câu chuyện của ai đó, nảy vô không chi tiệm nhân thông tin. Má con xây dưng các liên kết bên vương dựa kiến thức cũ và trải nghiệm mới. Ngược lại, việc chuyển đổi liên tục dựa các tác bụ khiến chúng ta tiêu tổn nhiều năng lượng hơn, nhưng lại tạo ra ít thành quả thực chất, một phút tình lăng để đặt điện thoại sang chế độ im lặng, thở sấu, và chọn ra một việc quan trọng nhất để hoàn thành, có thể không làm thay đổi cả thế giới ngay lập tức, nhưng đủ để trả lại cho bạn cảm giác, làm chủ thời gian và sự rõ ràng trong suy nghĩ.
+
+## Tham chiếu
+Trong thế giới hiện đại, nơi thông báo liên tục vang lên và lịch trình được lấp đầy từng phút, khả năng giữ sự tập trung sâu trở thành một kỹ năng hiếm hoi nhưng vô cùng giá trị. Khi đọc một cuốn sách, giải một bài toán khó hay lắng nghe trọn vẹn câu chuyện của ai đó, não bộ không chỉ tiếp nhận thông tin mà còn xây dựng các liên kết bền vững giữa kiến thức cũ và trải nghiệm mới. Ngược lại, việc chuyển đổi liên tục giữa các tác vụ khiến chúng ta tiêu tốn nhiều năng lượng hơn nhưng lại tạo ra ít thành quả thực chất. Một phút tĩnh lặng để đặt điện thoại sang chế độ im lặng, hít thở sâu và chọn ra đúng một việc quan trọng nhất để hoàn thành có thể không làm thay đổi cả thế giới ngay lập tức, nhưng đủ để trả lại cho bạn cảm giác làm chủ thời gian và sự rõ ràng trong suy nghĩ.
+
+## Từ sai (S thay thế, D thiếu, I thừa)
+  S  đại → nay
+  S  thông → thang
+  S  báo → bạo
+  S  vang → vắng
+  S  trình → tình
+  S  lấp → lập
+  S  từng → tương
+  S  phút → phục
+  S  giữ → dừa
+  S  kỹ → kỳ
+  S  hiếm → hiểm
+  S  hoi → hói
+  S  giá → giả
+  S  trị → trì
+  S  cuốn → quyển
+  S  giải → dài
+  S  toán → toàn
+  S  khó → khỏ
+  S  lắng → là
+  S  trọn → đòn
+  S  vẹn → về
+  S  não → nảy
+  S  bộ → vô
+  S  chỉ → chi
+  S  tiếp → tiệm
+  S  nhận → nhân
+  S  mà → má
+  S  còn → con
+  S  dựng → dưng
+  S  bền → bên
+  S  vững → vương
+  S  giữa → dựa
+  S  giữa → dựa
+  S  vụ → bụ
+  S  tốn → tổn
+  S  tĩnh → tình
+  S  lặng → lăng
+  D  hít → ∅
+  S  sâu → sấu
+  D  đúng → ∅

@@ -1,0 +1,65 @@
+@startuml h4_5_lop_dich_vu_ha_tang
+title Biểu đồ lớp: Dịch vụ và Hạ tầng
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+hide empty members
+left to right direction
+package "services" {
+  class ProjectService {
+    create_project()
+    open_project()
+  }
+  class ProjectContext
+  class MediaService {
+    probe_for_import()
+    ensure_audio()
+    relink_media()
+  }
+  class TranscriptionService {
+    run()
+    download_model()
+  }
+  class EditingService {
+    plan_split()
+    apply()
+  }
+  class ValidationService {
+    check()
+  }
+  class ExportService {
+    export()
+  }
+  interface IProbe
+  interface IAudioExtractor
+  interface ICompoundDetector
+}
+package "infra" {
+  interface IProjectRepository
+  interface IAsrEngine
+  interface ISubtitleWriter
+  class SqliteProjectRepository
+  class FasterWhisperEngine
+  class FfprobeAdapter
+  class FfmpegAdapter
+  class SrtWriter
+  class VttWriter
+  class UndertheseaCompoundDetector
+}
+ProjectService ..> ProjectContext : tạo, mở
+ProjectContext --> IProjectRepository
+MediaService --> IProbe
+MediaService --> IAudioExtractor
+TranscriptionService --> MediaService
+TranscriptionService --> IAsrEngine
+TranscriptionService --> ICompoundDetector
+EditingService --> ICompoundDetector
+ExportService --> ISubtitleWriter
+IProjectRepository <|.. SqliteProjectRepository
+IAsrEngine <|.. FasterWhisperEngine
+IProbe <|.. FfprobeAdapter
+IAudioExtractor <|.. FfmpegAdapter
+ICompoundDetector <|.. UndertheseaCompoundDetector
+ISubtitleWriter <|.. SrtWriter
+ISubtitleWriter <|.. VttWriter
+@enduml

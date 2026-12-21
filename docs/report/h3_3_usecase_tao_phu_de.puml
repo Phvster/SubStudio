@@ -1,0 +1,23 @@
+@startuml h3_3_usecase_tao_phu_de
+title Phân rã ca sử dụng: Tạo phụ đề tự động
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+left to right direction
+actor "Người dùng" as U
+rectangle "SubStudio" {
+  usecase "UC03 Tạo phụ đề tự động" as UC03
+  usecase "Trích âm thanh" as A
+  usecase "Nhận dạng giọng nói" as B
+  usecase "Phân đoạn phụ đề" as C
+  usecase "Hủy tác vụ" as D
+  usecase "Tải mô hình lần đầu" as E
+}
+U --> UC03
+UC03 ..> A : <<include>>
+UC03 ..> B : <<include>>
+UC03 ..> C : <<include>>
+D ..> UC03 : <<extend>>
+E ..> UC03 : <<extend>>
+note right of E : Khi mô hình chưa có trên máy
+@enduml

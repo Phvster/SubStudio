@@ -1,0 +1,14 @@
+# north_noise | large-v3-turbo | WER 2.9% | CER 2.2% | RTF 0.43
+
+## Nhận dạng
+Trong thế giới hiện đại, nơi thông báo liên tục được vang lên và lịch trình được lấp đầy từng phút, khả năng dứt sự tập trung sâu trở thành một kỹ năng hiếm hoi nhưng vô cùng giá trị. Khi đọc một cuốn sách, dạy một bài toàn khó hay lắng nghe trọn vẹn câu chuyện của ai đó, Nao Bộ không chỉ tiếp nhận thông tin mà còn xây dựng các liên kết bền vững giữa kiến thức cũ và trải nghiệm mới. Ngược lại, việc chuyển đổi liên tục giữa các tác vụ khiến chúng ta tiêu tốn nhiều năng lượng hơn nhưng lại tạo ra ít thành quả thực chất. Một phút, tĩnh lặng để đặt điện thoại sang chế độ im lặng, hít thở sâu và chọn ra đúng một việc quan trọng nhất để hoàn thành, có thể không làm thay đổi cả thế giới ngay lập tức nhưng đủ để trả lại cho bạn cảm giác làm chủ thời gian và sự rõ ràng trong suy nghĩ.
+
+## Tham chiếu
+Trong thế giới hiện đại, nơi thông báo liên tục vang lên và lịch trình được lấp đầy từng phút, khả năng giữ sự tập trung sâu trở thành một kỹ năng hiếm hoi nhưng vô cùng giá trị. Khi đọc một cuốn sách, giải một bài toán khó hay lắng nghe trọn vẹn câu chuyện của ai đó, não bộ không chỉ tiếp nhận thông tin mà còn xây dựng các liên kết bền vững giữa kiến thức cũ và trải nghiệm mới. Ngược lại, việc chuyển đổi liên tục giữa các tác vụ khiến chúng ta tiêu tốn nhiều năng lượng hơn nhưng lại tạo ra ít thành quả thực chất. Một phút tĩnh lặng để đặt điện thoại sang chế độ im lặng, hít thở sâu và chọn ra đúng một việc quan trọng nhất để hoàn thành có thể không làm thay đổi cả thế giới ngay lập tức, nhưng đủ để trả lại cho bạn cảm giác làm chủ thời gian và sự rõ ràng trong suy nghĩ.
+
+## Từ sai (S thay thế, D thiếu, I thừa)
+  I  ∅ → được
+  S  giữ → dứt
+  S  giải → dạy
+  S  toán → toàn
+  S  não → nao

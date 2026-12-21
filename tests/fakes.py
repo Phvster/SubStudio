@@ -79,12 +79,35 @@ class FakeAsrEngine:
         self.on_each = on_each
         self.loaded: list[str] = []
         self.transcribe_calls: list[dict[str, Any]] = []
+        self.downloaded = []
+        self.download_error = None
+        self.download_delay = 0.0
 
     def params(self) -> dict[str, Any]:
         return {"device": "cpu", "compute_type": "int8"}
 
     def is_downloaded(self, model_name: str) -> bool:
-        return model_name in ("tiny", "small")
+        return model_name in ("tiny", "small") or model_name in self.downloaded
+
+    downloaded: list[str] = []  # ghi đè theo đối tượng trong __init__
+    download_error: Exception | None = None
+
+    def download(self, model_name, on_progress=None, should_cancel=None) -> None:
+        total = 4_000_000
+        for done in range(0, total + 1, 1_000_000):
+            if self.download_delay:
+                import time
+
+                time.sleep(self.download_delay)
+            if on_progress:
+                on_progress(done, total)
+            if should_cancel and should_cancel():
+                from app.domain.errors import OperationCancelled
+
+                raise OperationCancelled()
+            if self.download_error is not None and done >= 2_000_000:
+                raise self.download_error
+        self.downloaded.append(model_name)
 
     def load(self, model_name: str) -> None:
         self.loaded.append(model_name)

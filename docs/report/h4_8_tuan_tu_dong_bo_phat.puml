@@ -1,0 +1,27 @@
+@startuml h4_8_tuan_tu_dong_bo_phat
+title Biểu đồ tuần tự: Đồng bộ phụ đề theo khung hình
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+actor "Người dùng" as U
+participant VideoPanel as V
+participant QVideoSink as Q
+participant PlaybackController as C
+participant CueTimeline as T
+participant MainWindow as W
+U -> V : Phát (Space)
+loop mỗi khung hình
+  Q -> V : videoFrameChanged(frame)
+  V -> C : frameTimeChanged(mốc cuối khung - 1 ms)
+  C -> T : index_at(ms)
+  T --> C : chỉ số dòng hoặc None
+  opt dòng thay đổi
+    C -> V : set_subtitle(text)
+    C -> W : currentRowChanged(row)
+    W -> W : chọn dòng trong bảng (nếu không đang gõ)
+  end
+end
+U -> W : bấm một dòng trong bảng
+W -> C : seek_to_row(row)
+C -> V : seek(cue.start_ms)
+@enduml

@@ -1,0 +1,80 @@
+@startuml h4_13_erd
+title Lược đồ quan hệ cơ sở dữ liệu (v3)
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+hide circle
+skinparam linetype ortho
+entity project {
+  * id : INTEGER <<PK>>
+  --
+  * name : TEXT
+  * created_at, updated_at : INTEGER
+  * schema_version : INTEGER
+  * 7 cột quy tắc phân đoạn
+}
+entity media_file {
+  * id : INTEGER <<PK>>
+  --
+  * project_id : INTEGER <<FK, UNIQUE>>
+  * path : TEXT
+  * file_size, mtime, duration_ms : INTEGER
+  * has_audio : INTEGER
+}
+entity transcription_run {
+  * id : INTEGER <<PK>>
+  --
+  * project_id : INTEGER <<FK>>
+  * engine, model_name, status : TEXT
+  language, params_json : TEXT
+  started_at, finished_at, elapsed_ms : INTEGER
+}
+entity segment {
+  * id : INTEGER <<PK>>
+  --
+  * run_id : INTEGER <<FK>>
+  * idx, start_ms, end_ms : INTEGER
+  * text : TEXT
+}
+entity word {
+  * id : INTEGER <<PK>>
+  --
+  * segment_id : INTEGER <<FK>>
+  * idx, start_ms, end_ms : INTEGER
+  * text : TEXT
+  * probability : REAL
+}
+entity cue {
+  * id : INTEGER <<PK>>
+  --
+  * project_id : INTEGER <<FK>>
+  run_id, segment_id : INTEGER <<FK>>
+  * start_ms, end_ms : INTEGER
+  * text, source : TEXT
+  * needs_review : INTEGER
+  edited_at : INTEGER
+}
+entity vocabulary_term {
+  * id : INTEGER <<PK>>
+  --
+  * project_id : INTEGER <<FK>>
+  * position : INTEGER
+  * term : TEXT
+}
+entity edit_log {
+  * id : INTEGER <<PK>>
+  --
+  * project_id : INTEGER <<FK>>
+  * at_ms, cue_count : INTEGER
+  * action, command : TEXT
+}
+project ||--o| media_file
+project ||--o{ transcription_run
+project ||--o{ cue
+project ||--o{ vocabulary_term
+project ||--o{ edit_log
+transcription_run ||--o{ segment
+segment ||--o{ word
+transcription_run |o--o{ cue
+segment |o--o{ cue
+@enduml

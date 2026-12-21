@@ -10,12 +10,13 @@ Mọi hàm trả về cue MỚI (không sửa đối tượng đầu vào) để
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections.abc import Sequence
 from dataclasses import replace
 
-from app.domain.models import Cue, CueSource, Word
+from app.domain.models import Cue, CueSource, SegmentationRules, Word
 
 DEFAULT_INSERT_MS = 2_000
 MIN_INSERT_MS = 300
@@ -59,12 +60,13 @@ def mark_reviewed(cue: Cue) -> Cue:
 
 
 def split_cue(
-    cue: Cue, char_pos: int, now_ms: int, words: Sequence[tuple[int, Word]] = ()
+    cue: Cue, char_pos: int, now_ms: int, words: Sequence[tuple[int, Word]] = (), min_gap_ms: int = 0
 ) -> tuple[Cue, Cue]:
     """Tách ``cue`` tại vị trí ký tự ``char_pos`` trong ``cue.text``.
 
     Mốc chia: nếu số từ của văn bản khớp số từ AI ``words`` (văn bản chưa bị sửa lệch) → ``start_ms`` của từ đầu tiên ở
     nửa sau (và nửa sau lấy ``segment_id`` của từ đó); không thì chia theo tỷ lệ ký tự. Nửa sau có ``id = None``.
+    Nửa đầu kết thúc sớm hơn mốc chia ``min_gap_ms`` để hai dòng không sát nhau; nửa đầu quá ngắn thì giữ sát (0 ms).
     """
     head, tail = cue.text[:char_pos], cue.text[char_pos:]
     head_n, tail_n = normalize_cue_text(head), normalize_cue_text(tail)
@@ -87,7 +89,8 @@ def split_cue(
     t = min(max(t, cue.start_ms + 1), cue.end_ms - 1)
     if cue.duration_ms < 2:
         raise EditError("Dòng quá ngắn để tách.")
-    first_half = replace(cue, end_ms=t, text=head_n, edited_at=now_ms)
+    first_end = t - min_gap_ms if t - min_gap_ms > cue.start_ms else t
+    first_half = replace(cue, end_ms=first_end, text=head_n, edited_at=now_ms)
     second_half = replace(cue, id=None, start_ms=t, text=tail_n, segment_id=segment_id, edited_at=now_ms)
     return first_half, second_half
 
@@ -135,3 +138,65 @@ def find_overlaps(cues: Sequence[Cue]) -> list[tuple[Cue, Cue]]:
     """Các cặp cue liền kề (theo start_ms) bị chồng lấn — Vòng 2 chỉ cảnh báo."""
     ordered = sorted(cues, key=lambda c: (c.start_ms, c.id or 0))
     return [(a, b) for a, b in zip(ordered, ordered[1:]) if b.start_ms < a.end_ms]
+
+
+# ------------------------------------------------------------ sửa nhanh (Vòng 3, B2) — chỉ đổi end_ms
+
+
+def _sorted(cues: Sequence[Cue]) -> list[Cue]:
+    return sorted(cues, key=lambda c: (c.start_ms, c.end_ms, c.id or 0))
+
+
+def needed_duration_ms(cue: Cue, max_cps: float) -> int:
+    """Thời lượng tối thiểu để tốc độ đọc ≤ ``max_cps`` (làm tròn lên ms)."""
+    return math.ceil(cue.char_count * 1000 / max_cps) if cue.char_count else 0
+
+
+def extend_for_cps(
+    cues: Sequence[Cue],
+    target_ids: set[int] | None,
+    rules: SegmentationRules,
+    now_ms: int,
+    media_end_ms: int | None = None,
+) -> list[Cue]:
+    """"Nới thời gian": kéo ``end_ms`` của các cue đọc quá nhanh vào khoảng trống phía sau.
+
+    Giới hạn: vừa đủ đạt ``max_cps``; không quá ``max_duration_ms``; cách dòng sau ít nhất ``min_gap_ms``; không quá cuối
+    video. Chỉ KÉO DÀI, không bao giờ rút ngắn. ``target_ids=None`` → mọi cue có CPS > ``max_cps``.
+    Trả về các cue đã đổi (có thể rỗng nếu không còn chỗ).
+    """
+    ordered = _sorted(cues)
+    changed: list[Cue] = []
+    for i, cue in enumerate(ordered):
+        if cue.end_ms <= cue.start_ms or cue.cps <= rules.max_cps:
+            continue
+        if target_ids is not None and cue.id not in target_ids:
+            continue
+        limit = cue.start_ms + rules.max_duration_ms
+        if i + 1 < len(ordered):
+            limit = min(limit, ordered[i + 1].start_ms - rules.min_gap_ms)
+        if media_end_ms is not None:
+            limit = min(limit, media_end_ms)
+        new_end = min(cue.start_ms + needed_duration_ms(cue, rules.max_cps), limit)
+        if new_end > cue.end_ms:
+            changed.append(replace(cue, end_ms=new_end, edited_at=now_ms))
+    return changed
+
+
+def fix_overlaps(cues: Sequence[Cue], rules: SegmentationRules, now_ms: int) -> list[Cue]:
+    """"Sửa chồng lấn": đưa ``end_ms`` của dòng trước về ``start_ms`` dòng sau − ``min_gap_ms``.
+
+    Nếu làm vậy khiến dòng trước có thời lượng ≤ 0 thì chỉ cắt sát ``start_ms`` dòng sau (khoảng cách 0); vẫn không được
+    thì bỏ qua (hai dòng bắt đầu cùng lúc — người dùng phải tự sửa). Trả về các cue đã đổi.
+    """
+    ordered = _sorted(cues)
+    changed: list[Cue] = []
+    for cue, nxt in zip(ordered, ordered[1:]):
+        if nxt.start_ms >= cue.end_ms:
+            continue
+        new_end = nxt.start_ms - rules.min_gap_ms
+        if new_end <= cue.start_ms:
+            new_end = nxt.start_ms
+        if new_end > cue.start_ms:
+            changed.append(replace(cue, end_ms=new_end, edited_at=now_ms))
+    return changed

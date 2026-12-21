@@ -108,6 +108,14 @@ def test_split_keeps_halves_non_empty_duration() -> None:
     assert a.duration_ms >= 1 and b.duration_ms >= 1
 
 
+def test_split_leaves_min_gap_between_halves() -> None:
+    cue = Cue(1, 0, 1_000, "aaaa bbbbbbbbbbbb", CueSource.MANUAL)  # mốc chia 250 ms
+    a, b = split_cue(cue, 5, NOW, min_gap_ms=80)
+    assert (a.start_ms, a.end_ms, b.start_ms, b.end_ms) == (0, 170, 250, 1_000)
+    a, b = split_cue(cue, 5, NOW, min_gap_ms=250)  # nửa đầu không đủ chỗ → giữ sát, thời lượng vẫn dương
+    assert a.end_ms == b.start_ms == 250
+
+
 # ---------- gộp ----------
 
 

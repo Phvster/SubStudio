@@ -1,0 +1,28 @@
+@startuml h4_9_tuan_tu_xuat
+title Biểu đồ tuần tự: Xuất phụ đề có kiểm tra lỗi
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+actor "Người dùng" as U
+participant MainWindow as W
+participant ValidationService as V
+participant ExportService as X
+participant "SrtWriter / VttWriter" as S
+U -> W : Xuất SRT hoặc VTT
+W -> V : check(cues, rules, duration)
+V --> W : danh sách ValidationIssue
+alt có lỗi nghiêm trọng
+  W --> U : chặn xuất, mở bảng lỗi, chọn dòng lỗi đầu tiên
+else không có lỗi nghiêm trọng
+  opt còn cảnh báo
+    W -> U : "Vẫn xuất?"
+    U --> W : Có (chọn Không thì dừng)
+  end
+  W -> U : chọn nơi lưu
+  W -> X : export(ctx, fmt, path)
+  X -> S : write(cues, path)
+  S -> S : ghi tệp tạm UTF-8 rồi đổi tên
+  X --> W : đường dẫn tệp
+  W --> U : báo đã xuất
+end
+@enduml

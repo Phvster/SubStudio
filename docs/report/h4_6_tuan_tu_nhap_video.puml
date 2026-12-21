@@ -1,0 +1,29 @@
+@startuml h4_6_tuan_tu_nhap_video
+title Biểu đồ tuần tự: Nhập video khi tạo dự án
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+actor "Người dùng" as U
+participant MainWindow as W
+participant MediaService as M
+participant FfprobeAdapter as F
+participant ProjectService as P
+participant SqliteProjectRepository as R
+U -> W : chọn video, tên, thư mục
+W -> M : probe_for_import(path)
+M -> F : probe(path)
+F --> M : MediaFile
+alt không đọc được hoặc không có âm thanh
+  M --> W : AppError
+  W --> U : báo lỗi, không tạo thư mục
+else hợp lệ
+  M --> W : MediaFile
+  W -> P : create_project(folder, name, media)
+  P -> P : tạo thư mục, cache, exports
+  P -> R : create(project.db, project, media)
+  note right of R : dự án và video ghi\ntrong một giao dịch
+  R --> P : repo
+  P --> W : ProjectContext
+  W --> U : hiện thông tin và khung hình video
+end
+@enduml

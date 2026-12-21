@@ -240,3 +240,88 @@
   22:42:14 tới 22:46:07) ≈ 233 s (5,6×). WER phụ đề sau sửa so với ref: 7,7% → 1,5% (chỉ còn 2 lỗi "knock-out"). Hết ⚠.
 - Ghi chú đo: `edit_stats.py` chỉ thấy khoảng giữa các thao tác ghi CSDL — thời gian nghe/đọc trước lần sửa đầu không có
   trong edit_log; báo cáo nên nêu cả hai con số. Chưa đo được thời gian gõ tay từ đầu để so sánh.
+
+## 2026-12-21 — Vòng 3, B1 + B2 (kiểm tra lỗi phụ đề, FR-13)
+
+- `services/validation.py` (thuần): 11 mã — critical START_GE_END, OUT_OF_RANGE, OVERLAP, EMPTY_TEXT (chặn xuất); warning
+  TOO_SHORT, TOO_LONG, LINE_TOO_LONG, TOO_MANY_LINES, CPS_TOO_HIGH, GAP_TOO_SMALL, NEEDS_REVIEW. OVERLAP/GAP gắn vào dòng
+  ĐỨNG TRƯỚC (dòng cần kéo kết thúc lại) — chỉ cần so với dòng kế (nếu chồng dòng k thì chắc chắn chồng dòng kế).
+  Ánh xạ BR-01…BR-10 ↔ mã trong docstring là ĐỀ XUẤT (repo không có danh sách BR của báo cáo) — cần đối chiếu dàn ý.
+  28 test: mỗi mã một test + 5 bảng ngẫu nhiên 500 dòng có seed so với cài đặt đối chứng viết thẳng theo định nghĩa.
+- B2: cột ⚠ theo mức (✖ trắng trên nền đỏ = critical, ⚠ trên nền vàng nhạt = warning; tooltip liệt kê lỗi); dock "Kiểm tra
+  phụ đề" (F7), bấm lỗi → chọn dòng + tua; F8/Shift+F8 vòng qua các dòng có lỗi; kiểm tra lại tự động sau mỗi thay đổi
+  (QTimer 200 ms gom thay đổi liên tiếp). Xuất: critical → chặn, mở bảng, nhảy tới lỗi nghiêm trọng ĐẦU TIÊN; chỉ có
+  warning → "Vẫn xuất?" kèm số lượng theo mã; bản SRT dự phòng trước khi nhận dạng lại vẫn xuất (không chặn).
+  Lệnh hoàn tác được: "Nới thời gian" (dòng chọn / mọi dòng CPS cao: end = min(đủ ≤ max_cps, start+max_duration,
+  dòng sau − min_gap, cuối video), chỉ kéo dài) và "Sửa chồng lấn" (end dòng trước = start dòng sau − min_gap; không đủ chỗ
+  thì sát 0 ms; cùng lúc bắt đầu thì bỏ qua). Lỗi nhỏ gặp: emoji ⚠ màu cam không thấy trên nền hổ phách → nền vàng nhạt.
+- Đo trên clip vietnamese (không có lỗi critical nào ở cả hai dự án thật): small (11 cue) CPS_TOO_HIGH 6 → 4, NEEDS_REVIEW 4
+  giữ nguyên; turbo đã sửa tay (13 cue) CPS_TOO_HIGH 7 → 4. Không về 0 vì giọng đọc tin liền mạch — không còn khoảng trống
+  phía sau để nới (đúng quyết định "chỉ cảnh báo"). 491 test xanh.
+
+## 2026-12-21 — Vòng 3, C1 (liên kết lại video, FR-03)
+
+- `MediaService.media_status` (OK / MISSING / CHANGED / NONE) + `relink_media`: tệp mới phải có âm thanh và lệch thời lượng
+  ≤ 100 ms (`relink_problem` trả lý do tiếng Việt, vd. "lệch 0,10 s"); khớp → `repo.relink_media` đổi path/file_size/mtime +
+  updated_at trong MỘT giao dịch; khác kích thước → xóa `cache/audio.wav` TRƯỚC khi ghi CSDL (ghi lỗi thì chỉ mất cache).
+  Đã bỏ chú thích "Vòng 3" trong `require_media`.
+- Giao diện: mở dự án mà video mất/đổi → hộp thoại "Không tìm thấy video" (Tìm video… / Mở không có video); chọn sai hoặc
+  bỏ chọn → báo lý do rồi hỏi lại. Chế độ không có video: bảng + sửa chữ + xuất vẫn dùng được; tắt trình phát, "Tạo phụ
+  đề", "Thêm dòng tại vị trí phát", "[", "]"; menu Dự án → Liên kết lại video… để nối sau.
+- Test: di chuyển tệp (giữ cache), đổi tên + khác kích thước (xóa cache), khác thời lượng 101 ms (từ chối) / đúng 100 ms
+  (nhận), không âm thanh, tệp không tồn tại; mở lại dự án sau khi liên kết → không hỏi nữa. 500 test xanh.
+
+## 2026-12-21 — Vòng 3, D1 (ngắt dòng không tách từ ghép) — xong trong giới hạn 2 giờ
+
+- Người dùng duyệt underthesea 9.5.0 (Apache-2.0; lõi Rust underthesea_core Apache-2.0; KHÔNG kéo torch/numpy/scipy;
+  site-packages venv thử 77 MB). Cài thử trong venv tạm trước: `word_tokenize` chạy với HF_HUB_OFFLINE=1 + proxy chặn mạng
+  → mô hình CRF có sẵn trong gói, không vi phạm "không mạng". Nạp 0,44 s, 4 câu 0,23 s. Loại pyvi (kéo scipy + scikit-learn
+  ~150–200 MB, bản 0.1.1 cũ, mô hình pickle có thể không hợp scikit-learn 1.10). Kiểm tra lại: huggingface_hub không bị đổi.
+- `infra/nlp/compound_detector.py`: `glued_breaks(words)` → các chỉ số điểm ngắt cắt đôi từ ghép (so khớp theo vị trí ký
+  tự nên dấu câu bị tách riêng vẫn đúng); nạp trễ, thiếu thư viện/lỗi → tự tắt. `services/segmentation.wrap_lines` nhận
+  `ICompoundDetector` (Protocol ở services, không import infra) và chỉ cộng `COMPOUND_PENALTY = 10` vào điểm của chỗ ngắt
+  đó — không đổi chữ, không đổi mốc. Dùng ở phân đoạn sau nhận dạng và khi tách/gộp ngắt dòng lại (EditingService).
+- Đo (`scripts/compound_breaks.py`, segment đã lưu của 4 run small/turbo trên clip vietnamese): 27 cue 2 dòng, ngắt giữa
+  từ ghép 7 → 0 ("đối | thủ", "trung | tâm"); vi phạm quy tắc 0 → 0. Lưu ý: thước đo dùng chính underthesea nên số "sau"
+  là cận dưới; cần đo lại trên các clip mới của Phần A. 510 test xanh.
+
+## 2026-12-21 — Vòng 3, E1 (đóng gói PyInstaller onedir) + tải mô hình có tiến trình
+
+- Tải mô hình lần đầu: `FasterWhisperEngine.download` dùng `hf_hub_download` từng tệp với thanh tiến trình theo byte
+  ("Đang tải mô hình X: a/b MB"), hủy được. Tắt tạm backend xet vì nó nuốt ngoại lệ hủy. Tiny: hủy dừng ở 10,5/78 MB sau
+  3,7 s; tải trọn 10,2 s; chặn mạng → lỗi tiếng Việt sau 2,6 s.
+- `infra/runtime.py`: khi chạy dạng exe, `models\` và `ffmpeg\` nằm cạnh `SubStudio.exe`; ffmpeg đi kèm được ưu tiên hơn
+  PATH. `packaging/SubStudio.spec` + `scripts/build.ps1` (phải lưu UTF-8 **có BOM**, nếu không PowerShell 5.1 đọc sai chữ
+  tiếng Việt). Có `THIRD_PARTY_LICENSES.txt`, `docs/HUONG_DAN_CAI_DAT.md`, và lệnh `SubStudio.exe --self-check out.json
+  [video]` để kiểm tra không cần giao diện.
+- Lỗi chỉ bản đóng gói mới có: `import underthesea` ném `AttributeError` vì thư mục dữ liệu `agent/static` biến
+  `underthesea.agent` thành namespace package rỗng, còn underthesea chỉ bắt `ImportError`. Detector khi đó **tự tắt
+  không báo**, nên ngắt dòng theo từ ghép mất hẳn trong exe. Sửa: loại 7 module tùy chọn không dùng (agent có công cụ
+  shell/web) cùng dữ liệu của chúng; self-check gọi `word_tokenize` trực tiếp và bắt buộc kết quả khác rỗng.
+- Thử bản exe ở thư mục có dấu và khoảng trắng, PATH chỉ còn System32 (không có ffmpeg): `all_ok`; nhận dạng thật bằng
+  tiny cho kết quả giống chạy từ mã nguồn (12 cue). Dung lượng 852 MB (ffmpeg full_build 441 MB, ứng dụng 412 MB), nén
+  zip 331 MB. Khởi động: cửa sổ hiện sau 0,66–1,10 s (trung vị 0,87 s, 5 lần); tổng cả mở lẫn thoát ~2,0 s. Build 113 s.
+  526 test xanh.
+
+## 2026-12-21 — Vòng 3, A1 (đo tập thử mở rộng) + F1 (24 ca kiểm thử trên .exe)
+
+- A1: 4 clip × 3 mô hình × 2 lượt. WER gộp small 19,4% · medium 11,6% · turbo 6,2%; RTF 0,27 · 0,65 · 0,43 → giữ turbo làm mặc
+  định. Giọng Hà Tĩnh khó nhất (turbo 12,7%). `noise.mkv` không có tiếng người: 0 đoạn bịa. Clip ồn dựng bằng cách trộn `noise` vào
+  `north` (SNR ~7 dB). Thêm `scripts/measure_summary.py`, `QUY_UOC_CHEP.md`, `KET_QUA_TONG_HOP.md` (có mục giới hạn tập thử).
+- F1: chạy tự động 24 ca trên `SubStudio.exe` thật → 23 đạt, 1 không đạt (TC-07: hủy turbo mất 10,5 s).
+- Lỗi chỉ lộ ra trên .exe: tải mô hình lần đầu làm **sập ứng dụng**. `worker.progress` nối vào hàm lồng → PySide6 gọi ngay trong luồng
+  worker; nối vào phương thức của QObject thì chạy đúng luồng giao diện. Test cũ dùng bộ tải giả nên không thấy. Có test kiểm tra luồng.
+- Sửa thêm: Ctrl+Z bị ô chữ nuốt sau khi tách (bộ lọc ShortcutOverride khi không gõ dở); câu báo hủy tải sai; tắt telemetry của
+  huggingface_hub. Còn 5 lỗi chưa sửa (L5–L9 trong TEST_CASES.md). 530 test xanh.
+
+## 2026-12-21 — Vòng 3, sửa lỗi nhẹ + G1 (dữ kiện báo cáo) — KẾT THÚC VÒNG 3
+
+- Sửa L6–L9: nút "Có/Không"; dấu phẩy thập phân trong bảng kiểm tra; tách dòng giữ `min_gap_ms` (nửa đầu kết thúc sớm hơn mốc
+  chia 80 ms, không đủ chỗ thì giữ sát); dòng cảnh báo video tự xuống hàng. TC-07: giữ cơ chế hủy, chỉ báo "Đang dừng… (có thể mất
+  tới ~10 s với mô hình lớn)"; đo lại 10,2 s → "Đạt có hạn chế".
+- Build lại một lần, chạy lại tự động TC-07, 10, 15, 17, 23 và phần đóng ứng dụng của TC-24. Phát hiện L10 (ô giờ nuốt Ctrl+Z,
+  cùng nguyên nhân với L2) sau bản build cuối nên chỉ ghi nhận, chưa sửa.
+- Chụp lại 12 ảnh có khung video bằng `samples/vietnamese_crop.mkv` (crop 1430×804, bỏ tab trình duyệt).
+- Mã FR/NFR/BR/UC lấy từ `docs/report/REQUIREMENTS.md`; docstring validation đã đổi theo bảng BR mới. Thêm FACTS.md,
+  CODE_EXCERPTS.md và 19 sơ đồ PlantUML. Máy có Java nhưng không có plantuml.jar → chưa render PNG, chưa kiểm tra cú pháp bằng công cụ.
+- FR: 15 hoàn thành, 2 một phần (FR-05, FR-20), 4 không làm (FR-15, 17, 18, 19). 533 test xanh. Đóng băng mã, tag `v1.0`.

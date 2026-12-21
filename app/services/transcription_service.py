@@ -16,7 +16,7 @@ from app.infra.asr.base import default_model_for as default_model_for  # cho UI 
 from app.services.common import CancelCheck, Clock, ProgressCallback, epoch_ms, monotonic_ms
 from app.services.media_service import MediaService
 from app.services.project_service import ProjectContext
-from app.services.segmentation import build_cues
+from app.services.segmentation import ICompoundDetector, build_cues
 
 logger = logging.getLogger(__name__)
 
@@ -39,14 +39,31 @@ class TranscriptionService:
         engine: IAsrEngine,
         clock: Clock = epoch_ms,
         timer: Clock = monotonic_ms,
+        compounds: ICompoundDetector | None = None,
     ) -> None:
         self._media = media
         self._engine = engine
+        self._compounds = compounds  # Vòng 3, Phần D: tránh ngắt dòng giữa từ ghép (None = tắt)
         self._clock = clock
         self._timer = timer
 
     def is_model_downloaded(self, model_name: str) -> bool:
         return self._engine.is_downloaded(model_name)
+
+    def download_model(
+        self, model_name: str, on_progress: ProgressCallback | None = None, should_cancel: CancelCheck | None = None
+    ) -> None:
+        """Tải mô hình lần đầu, báo tiến trình "Đang tải mô hình X: a/b MB" (Vòng 3, E1)."""
+        report = on_progress or (lambda fraction, message: None)
+        report(None, f"Đang kết nối để tải mô hình {model_name}…")
+
+        def on_bytes(done: int, total: int) -> None:
+            mb = 1024 * 1024
+            fraction = done / total if total else None
+            report(fraction, f"Đang tải mô hình {model_name}: {done / mb:.0f}/{total / mb:.0f} MB")
+
+        self._engine.download(model_name, on_bytes, should_cancel)
+        logger.info("Đã tải mô hình %s", model_name)
 
     def run(
         self,
@@ -117,7 +134,7 @@ class TranscriptionService:
 
             # 4. Phân đoạn (segment_id = Segment.idx; kho đổi sang id CSDL khi lưu).
             t = self._timer()
-            cues = build_cues(segments, ctx.project.rules, media_duration_ms=media.duration_ms)
+            cues = build_cues(segments, ctx.project.rules, media_duration_ms=media.duration_ms, compounds=self._compounds)
             timings["segmentation"] = self._timer() - t
 
             # 5. Lưu trong một giao dịch.

@@ -52,6 +52,15 @@ class IAsrEngine(Protocol):
         """Mô hình đã có trên máy chưa (chưa có → lần chạy đầu cần Internet)."""
         ...
 
+    def download(
+        self,
+        model_name: str,
+        on_progress: Callable[[int, int], None] | None = None,
+        should_cancel: CancelCheck | None = None,
+    ) -> None:
+        """Tải mô hình (ngoại lệ mạng duy nhất); báo (byte đã tải, tổng byte); hủy → OperationCancelled."""
+        ...
+
     def load(self, model_name: str) -> None:
         """Nạp mô hình (có thể tải về ở lần đầu). Chạy lâu và KHÔNG hủy được."""
         ...

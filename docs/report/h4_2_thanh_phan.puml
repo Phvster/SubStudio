@@ -1,0 +1,35 @@
+@startuml h4_2_thanh_phan
+title Biểu đồ thành phần
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+component "Giao diện\n(PySide6)" as UI
+component "Services" as SV
+component "FasterWhisperEngine" as ASR
+component "FfprobeAdapter\nFfmpegAdapter" as MED
+component "SqliteProjectRepository" as DB
+component "SrtWriter / VttWriter" as SUB
+component "UndertheseaCompoundDetector" as NLP
+interface "IAsrEngine" as I1
+interface "IProbe, IAudioExtractor" as I2
+interface "IProjectRepository" as I3
+interface "ISubtitleWriter" as I4
+interface "ICompoundDetector" as I5
+UI --> SV
+SV ..> I1
+SV ..> I2
+SV ..> I3
+SV ..> I4
+SV ..> I5
+ASR -up- I1
+MED -up- I2
+DB -up- I3
+SUB -up- I4
+NLP -up- I5
+component "faster-whisper\n(CTranslate2)" as FW
+component "ffmpeg.exe\nffprobe.exe" as FF
+database "project.db" as F
+ASR --> FW
+MED --> FF : subprocess
+DB --> F
+@enduml

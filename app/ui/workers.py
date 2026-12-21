@@ -64,3 +64,38 @@ class TranscriptionWorker(QObject):
             self.succeeded.emit(result)
         finally:
             self.done.emit()
+
+
+class DownloadWorker(QObject):
+    """Tải mô hình lần đầu ngoài luồng giao diện (Vòng 3, E1). Cùng giao thức tín hiệu với ``TranscriptionWorker``."""
+
+    progress = Signal(object, str)
+    succeeded = Signal()
+    failed = Signal(str, str)
+    cancelled = Signal()
+    done = Signal()
+
+    def __init__(self, service: TranscriptionService, model_name: str) -> None:
+        super().__init__()
+        self._service = service
+        self._model_name = model_name
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            self._service.download_model(self._model_name, on_progress=self.progress.emit, should_cancel=self._cancel.is_set)
+        except OperationCancelled:
+            self.cancelled.emit()
+        except AppError as exc:
+            self.failed.emit(exc.user_message, exc.detail)
+        except Exception as exc:  # lưới an toàn
+            logger.exception("Lỗi không mong muốn khi tải mô hình")
+            self.failed.emit("Đã xảy ra lỗi không mong muốn khi tải mô hình.", repr(exc))
+        else:
+            self.succeeded.emit()
+        finally:
+            self.done.emit()

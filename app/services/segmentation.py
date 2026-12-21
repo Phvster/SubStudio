@@ -19,6 +19,7 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import Protocol
 
 from app.domain.models import Cue, CueSource, Segment, SegmentationRules
 
@@ -247,12 +248,25 @@ def _group_tokens(tokens: Sequence[_Token], rules: SegmentationRules) -> list[li
 
 # ---------------------------------------------------------------- bước 2: ngắt dòng
 
+# Phạt khi điểm ngắt dòng cắt đôi một từ ghép ("đối | thủ"); lớn hơn lệch độ dài do dời ngắt sang một âm tiết bên cạnh
+# (~2×(3–5 ký tự)), nhỏ hơn thưởng ngắt sau dấu câu (12) cộng lệch nhỏ — Vòng 3, Phần D.
+COMPOUND_PENALTY = 10
 
-def wrap_lines(words: Sequence[str], max_chars: int, max_lines: int) -> list[str]:
+
+class ICompoundDetector(Protocol):
+    def glued_breaks(self, words: Sequence[str]) -> set[int]:
+        """Các chỉ số k mà ngắt giữa ``words[k-1]`` và ``words[k]`` sẽ cắt đôi một từ ghép."""
+        ...
+
+
+
+def wrap_lines(
+    words: Sequence[str], max_chars: int, max_lines: int, compounds: ICompoundDetector | None = None
+) -> list[str]:
     """Ngắt danh sách từ thành tối đa ``max_lines`` dòng.
 
     Một dòng nếu vừa. Hai dòng: chọn điểm ngắt sao cho cả hai dòng ≤ max_chars, cân đối, ưu tiên dòng dưới
-    dài hơn và ngắt sau dấu câu. Nhiều hơn hai dòng: xếp tham lam.
+    dài hơn và ngắt sau dấu câu, tránh cắt đôi từ ghép (nếu có ``compounds``). Nhiều hơn hai dòng: xếp tham lam.
     """
     words = [w for w in words if w]
     if not words:
@@ -263,6 +277,7 @@ def wrap_lines(words: Sequence[str], max_chars: int, max_lines: int) -> list[str
     if max_lines > 2:
         return _wrap_greedy(words, max_chars)
 
+    glued = compounds.glued_breaks(words) if compounds is not None else set()
     best: tuple[float, int] | None = None
     for k in range(1, len(words)):
         top, bottom = " ".join(words[:k]), " ".join(words[k:])
@@ -272,6 +287,8 @@ def wrap_lines(words: Sequence[str], max_chars: int, max_lines: int) -> list[str
             score += 4  # ưu tiên dòng dưới dài hơn
         if _ends_sentence(words[k - 1]) or _ends_clause(words[k - 1]):
             score -= 12  # ưu tiên ngắt sau dấu câu trừ khi hai dòng lệch quá nhiều
+        if k in glued:
+            score += COMPOUND_PENALTY
         if best is None or score < best[0]:
             best = (score, k)
     assert best is not None
@@ -328,6 +345,7 @@ def build_cues(
     media_duration_ms: int | None = None,
     segment_ids: Mapping[int, int] | None = None,
     low_probability: float = LOW_PROBABILITY,
+    compounds: ICompoundDetector | None = None,
 ) -> list[Cue]:
     """Tạo danh sách Cue từ các Segment của AI. Không sửa ``segments`` (quy ước 3).
 
@@ -341,7 +359,7 @@ def build_cues(
     cues: list[Cue] = []
     for group, (start, end) in zip(groups, spans, strict=True):
         first_seg = group[0].segment_idx
-        lines = wrap_lines([t.text for t in group], rules.max_chars_per_line, rules.max_lines)
+        lines = wrap_lines([t.text for t in group], rules.max_chars_per_line, rules.max_lines, compounds)
         cues.append(
             Cue(
                 id=None,

@@ -1,0 +1,48 @@
+@startuml h4_7_tuan_tu_tao_phu_de
+title Biểu đồ tuần tự: Tạo phụ đề tự động
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+actor "Người dùng" as U
+participant MainWindow as W
+participant "TranscriptionWorker\n(QThread)" as K
+participant TranscriptionService as T
+participant MediaService as M
+participant FasterWhisperEngine as E
+participant SqliteProjectRepository as R
+U -> W : Bắt đầu
+opt chưa có mô hình
+  W -> U : hỏi và tải mô hình (DownloadWorker)
+end
+W -> K : start()
+K -> T : run(ctx, model, language)
+T -> R : start_run(running)
+T -> M : ensure_audio(ctx)
+M --> T : audio.wav (tách mới hoặc cache)
+T -> E : load(model)
+T -> E : transcribe(audio)
+loop mỗi đoạn nhận dạng
+  E --> T : on_segment(segment, tiến độ)
+  T --> K : on_progress()
+  K --> W : tín hiệu progress
+  opt người dùng bấm Hủy
+    W -> K : cancel() bật cờ
+    E -> E : thấy cờ sau đoạn hiện tại
+  end
+end
+alt hoàn thành
+  E --> T : segments, info
+  T -> T : build_cues()
+  T -> R : complete_run() trong một giao dịch
+  K --> W : succeeded
+  W --> U : hiện bảng phụ đề
+else bị hủy
+  T -> R : finish_run(cancelled)
+  K --> W : cancelled
+  W --> U : giữ nguyên phụ đề cũ
+else lỗi
+  T -> R : finish_run(failed)
+  K --> W : failed
+  W --> U : báo lỗi tiếng Việt
+end
+@enduml

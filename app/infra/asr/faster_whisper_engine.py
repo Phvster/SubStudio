@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import fnmatch
 import logging
+import os
 import warnings
 import wave
 from collections.abc import Callable
@@ -26,9 +28,18 @@ from app.infra.asr.base import (
 
 logger = logging.getLogger(__name__)
 
+# Không telemetry (CLAUDE.md): đặt trước khi huggingface_hub được import (nạp trễ, bên dưới).
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
 DEVICE = "cpu"
 COMPUTE_TYPE = "int8"
 BEAM_SIZE = 5
+
+# Các tệp faster-whisper cần (giống ``faster_whisper.utils.download_model``).
+DOWNLOAD_PATTERNS = ("config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*")
+NO_NETWORK_MSG = ("Không tải được mô hình '{name}'. Lần đầu dùng một mô hình cần kết nối Internet để tải về; "
+                  "hãy kiểm tra mạng và dung lượng ổ đĩa rồi thử lại.")  # fmt: skip
+DownloadProgress = Callable[[int, int], None]  # (số byte đã tải, tổng số byte)
 
 # Tạo đối tượng mô hình: (model_name, device, compute_type, download_root, local_files_only) -> model.
 # Tiêm được để test không cần nạp mô hình thật.
@@ -141,6 +152,83 @@ class FasterWhisperEngine:
             return True
         return any(self._models_dir.glob(f"models--*--faster-whisper-{model_name}/snapshots/*/model.bin"))
 
+    def download(
+        self, model_name: str, on_progress: DownloadProgress | None = None, should_cancel: CancelCheck | None = None
+    ) -> None:
+        """Tải mô hình về ``models_dir`` (ngoại lệ mạng DUY NHẤT), báo tiến trình theo byte, hủy được giữa chừng.
+
+        Cùng bố cục cache với faster-whisper (``models--<tổ chức>--faster-whisper-<tên>``) nên ``load`` nạp được ngay
+        không cần mạng. Đã có → không làm gì.
+        """
+        if self.is_downloaded(model_name):
+            return
+        if model_name not in KNOWN_MODELS:
+            raise AppError(f"Mô hình '{model_name}' không tải tự động được.", detail=f"model_name={model_name!r}")
+        cancelled = should_cancel or (lambda: False)
+        try:
+            from faster_whisper.utils import _MODELS  # bảng tên → repo (đã kiểm tra ở Vòng 2)
+            from huggingface_hub import HfApi, hf_hub_download
+            from tqdm import tqdm
+
+            repo_id = _MODELS[model_name]
+            info = HfApi().model_info(repo_id, files_metadata=True)
+            files = [(f.rfilename, int(f.size or 0)) for f in info.siblings or []
+                     if any(fnmatch.fnmatch(f.rfilename, pat) for pat in DOWNLOAD_PATTERNS)]  # fmt: skip
+        except OperationCancelled:
+            raise
+        except Exception as exc:
+            logger.exception("Không lấy được danh sách tệp mô hình %s", model_name)
+            raise AppError(NO_NETWORK_MSG.format(name=model_name), detail=repr(exc)) from exc
+        total = sum(size for _, size in files)
+        done = [0]
+
+        def report(n: int) -> None:
+            done[0] += n
+            if on_progress is not None:
+                on_progress(max(done[0], 0), total)
+            if cancelled():
+                raise OperationCancelled()
+
+        class _Bar(tqdm):  # type: ignore[misc] — chỉ để nhận số byte, không in ra console
+            def __init__(self, *args: Any, **kwargs: Any) -> None:
+                kwargs["disable"] = True
+                super().__init__(*args, **kwargs)
+
+            def update(self, n: float | None = 1) -> bool | None:
+                report(int(n or 0))
+                return super().update(n)
+
+        self._models_dir.mkdir(parents=True, exist_ok=True)
+        logger.info("Tải mô hình %s (%s, %d tệp, %d byte) vào %s", model_name, repo_id, len(files), total, self._models_dir)
+        # Tắt backend "xet": nó gọi tiến trình từ luồng native và nuốt ngoại lệ → không hủy được giữa tệp model.bin.
+        # Tải HTTP thường thì ngoại lệ OperationCancelled từ _Bar.update dừng ngay. Cờ được đọc lúc gọi hàm.
+        import huggingface_hub.constants as hf_constants
+
+        old_xet = hf_constants.HF_HUB_DISABLE_XET
+        hf_constants.HF_HUB_DISABLE_XET = True
+        try:
+            finished = 0
+            for name, size in files:
+                if cancelled():
+                    raise OperationCancelled()
+                try:
+                    with warnings.catch_warnings():
+                        warnings.filterwarnings("ignore", message=".*symlinks.*", category=UserWarning)
+                        hf_hub_download(repo_id, name, cache_dir=str(self._models_dir), tqdm_class=_Bar)
+                except OperationCancelled:
+                    logger.info("Đã hủy tải mô hình %s", model_name)
+                    raise
+                except Exception as exc:
+                    logger.exception("Không tải được %s/%s", repo_id, name)
+                    raise AppError(NO_NETWORK_MSG.format(name=model_name), detail=repr(exc)) from exc
+                finished += size
+                done[0] = finished  # chuẩn hóa (tệp nhỏ có thể không báo byte)
+                if on_progress is not None:
+                    on_progress(finished, total)
+        finally:
+            hf_constants.HF_HUB_DISABLE_XET = old_xet
+        logger.info("Đã tải xong mô hình %s", model_name)
+
     def load(self, model_name: str) -> None:
         """Nạp mô hình. Thử bản đã có trong ``models_dir`` trước (không dùng mạng); chưa có mới tải về.
 
@@ -175,11 +263,7 @@ class FasterWhisperEngine:
                 model = self._factory(model_name, DEVICE, COMPUTE_TYPE, root, False)
             except Exception as exc:
                 logger.exception("Không tải được mô hình %s", model_name)
-                raise AppError(
-                    f"Không tải được mô hình '{model_name}'. Lần đầu dùng một mô hình cần kết nối Internet "
-                    "để tải về; hãy kiểm tra mạng và dung lượng ổ đĩa rồi thử lại.",
-                    detail=repr(exc),
-                ) from exc
+                raise AppError(NO_NETWORK_MSG.format(name=model_name), detail=repr(exc)) from exc
             logger.info("Đã tải và nạp mô hình %s vào %s", model_name, root)
         self._models[key] = model
 

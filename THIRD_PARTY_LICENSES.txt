@@ -1,0 +1,82 @@
+SubStudio — Giấy phép của phần mềm bên thứ ba / Third-party licenses
+=====================================================================
+
+SubStudio (đồ án học phần) đi kèm hoặc sử dụng các thành phần dưới đây. Mỗi thành phần
+thuộc bản quyền của tác giả tương ứng và được phân phối theo giấy phép ghi bên cạnh.
+Toàn văn giấy phép của các gói Python nằm trong thư mục _internal\ (các tệp *.dist-info\LICENSE*)
+hoặc tại trang nguồn được liệt kê.
+
+---------------------------------------------------------------------
+1. FFmpeg / ffprobe (thư mục ffmpeg\)
+---------------------------------------------------------------------
+  Bản dựng : "full_build" của Gyan Doshi (https://www.gyan.dev/ffmpeg/builds/)
+  Phiên bản: xem ffmpeg\VERSION.txt
+  Giấy phép: GNU General Public License v3 (bản dựng có bật các thư viện GPL)
+             Toàn văn: ffmpeg\FFMPEG_LICENSE ; cấu hình dựng: ffmpeg\FFMPEG_README.txt
+  Mã nguồn : https://github.com/FFmpeg/FFmpeg (commit ghi trong FFMPEG_README.txt)
+  Ghi chú  : SubStudio gọi ffmpeg.exe / ffprobe.exe như CHƯƠNG TRÌNH RIÊNG qua dòng lệnh
+             (không liên kết thư viện). Hai tệp này được phân phối nguyên vẹn, không sửa đổi.
+
+---------------------------------------------------------------------
+2. Qt for Python — PySide6, shiboken6 6.12 và Qt 6
+---------------------------------------------------------------------
+  Giấy phép: GNU Lesser General Public License v3 (LGPL-3.0-only)
+  Nguồn    : https://pyside.org , https://code.qt.io/
+  Ghi chú  : Thư viện Qt được phân phối dạng DLL riêng trong _internal\PySide6\;
+             người dùng có thể thay bằng bản Qt/PySide6 tương thích khác.
+             Plugin đa phương tiện của Qt dùng FFmpeg (LGPL) đi kèm PySide6.
+
+---------------------------------------------------------------------
+3. Nhận dạng giọng nói
+---------------------------------------------------------------------
+  faster-whisper 1.2.1        MIT          https://github.com/SYSTRAN/faster-whisper
+  CTranslate2 4.9             MIT          https://github.com/OpenNMT/CTranslate2
+  Silero VAD (silero_vad_v6.onnx, đi kèm faster-whisper)
+                              MIT          https://github.com/snakers4/silero-vad
+  onnxruntime 1.32            MIT          https://onnxruntime.ai
+  PyAV 19                     BSD-3-Clause https://github.com/PyAV-Org/PyAV
+  tokenizers 0.23             Apache-2.0   https://github.com/huggingface/tokenizers
+  Mô hình Whisper (OpenAI), bản chuyển đổi CTranslate2 của Systran / mobiuslabs
+  (tải về models\ ở lần dùng đầu, không nằm trong gói)
+                              MIT          https://github.com/openai/whisper
+                                           https://huggingface.co/Systran
+
+---------------------------------------------------------------------
+4. Xử lý tiếng Việt (ngắt dòng không tách từ ghép)
+---------------------------------------------------------------------
+  underthesea 9.5             Apache-2.0   https://github.com/undertheseanlp/underthesea
+  underthesea_core 3.3        Apache-2.0   (kèm mô hình tách từ CRF, chạy offline)
+
+---------------------------------------------------------------------
+5. Tải mô hình và thư viện hỗ trợ
+---------------------------------------------------------------------
+  huggingface_hub 2.8         Apache-2.0   https://github.com/huggingface/huggingface_hub
+  hf-xet 1.8                  Apache-2.0   https://github.com/huggingface/xet-core
+  requests 2.34               Apache-2.0   https://github.com/psf/requests
+  httpx2 / httpcore2 2.18     BSD-3-Clause https://github.com/pydantic/httpx2
+  anyio 4.16                  MIT          https://github.com/agronholm/anyio
+  h11 0.16                    MIT          https://github.com/python-hyper/h11
+  urllib3 2.8                 MIT          https://github.com/urllib3/urllib3
+  idna 3.22                   BSD-3-Clause https://github.com/kjd/idna
+  charset-normalizer 3.5      MIT          https://github.com/jawah/charset_normalizer
+  certifi 2026.11             MPL-2.0      https://github.com/certifi/python-certifi
+  truststore 0.10             MIT          https://github.com/sethmlarson/truststore
+  filelock 4.7                MIT          https://github.com/tox-dev/filelock
+  fsspec 2026.9               BSD-3-Clause https://github.com/fsspec/filesystem_spec
+  tqdm 4.70                   MPL-2.0 AND MIT  https://github.com/tqdm/tqdm
+  PyYAML 6.0                  MIT          https://pyyaml.org
+  numpy 2.5                   BSD-3-Clause (và các giấy phép kèm theo) https://numpy.org
+  protobuf 7                  BSD-3-Clause https://github.com/protocolbuffers/protobuf
+  flatbuffers 26              Apache-2.0   https://github.com/google/flatbuffers
+  click 8.5                   BSD-3-Clause https://github.com/pallets/click
+  joblib 1.6                  BSD-3-Clause https://github.com/joblib/joblib
+  cloudpickle 3.1             BSD-3-Clause https://github.com/cloudpipe/cloudpickle
+  typing_extensions 4.16      PSF-2.0      https://github.com/python/typing_extensions
+
+---------------------------------------------------------------------
+6. Môi trường chạy
+---------------------------------------------------------------------
+  Python 3.12                 PSF License  https://www.python.org
+  PyInstaller (bootloader)    GPL-2.0 với ngoại lệ bootloader (cho phép phân phối
+                              chương trình đóng gói theo giấy phép bất kỳ)
+                                           https://pyinstaller.org

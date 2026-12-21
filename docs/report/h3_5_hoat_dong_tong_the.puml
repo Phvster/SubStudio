@@ -1,0 +1,42 @@
+@startuml h3_5_hoat_dong_tong_the
+title Biểu đồ hoạt động: Quy trình tổng thể
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+|Người dùng|
+start
+:Tạo dự án và chọn video;
+|SubStudio|
+if (Đọc được video và có âm thanh?) then (không)
+  :Báo lỗi, không tạo thư mục;
+  stop
+else (có)
+endif
+:Lưu dự án và thông tin video;
+|Người dùng|
+:Chọn ngôn ngữ, mô hình;
+|SubStudio|
+:Tạo phụ đề tự động;
+:Lưu kết quả, đánh dấu dòng cần xem lại;
+repeat
+  |Người dùng|
+  :Xem trước và biên tập phụ đề;
+  |SubStudio|
+  :Lưu ngay mỗi thay đổi;
+  :Kiểm tra lỗi phụ đề;
+  |Người dùng|
+  :Yêu cầu xuất;
+  |SubStudio|
+repeat while (Còn lỗi nghiêm trọng?) is (có) not (không)
+if (Còn cảnh báo?) then (có)
+  |Người dùng|
+  if (Vẫn xuất?) then (không)
+    stop
+  else (có)
+  endif
+else (không)
+endif
+|SubStudio|
+:Ghi tệp SRT hoặc VTT;
+stop
+@enduml

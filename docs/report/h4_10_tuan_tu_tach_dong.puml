@@ -1,0 +1,32 @@
+@startuml h4_10_tuan_tu_tach_dong
+title Biểu đồ tuần tự: Tách dòng qua QUndoStack
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+actor "Người dùng" as U
+participant MainWindow as W
+participant EditController as C
+participant EditingService as E
+participant SqliteProjectRepository as R
+participant QUndoStack as Q
+U -> W : Ctrl+T tại vị trí con trỏ
+W -> C : split(cue, char_pos)
+C -> E : plan_split(ctx, cue, char_pos)
+E -> E : split_cue() chia mốc, giữ min_gap
+alt một nửa rỗng
+  E --> C : AppError
+  C --> U : yêu cầu đặt con trỏ ở giữa nội dung
+else hợp lệ
+  E --> C : CueChange(trước, sau)
+  C -> E : apply(change, DO)
+  E -> R : apply_cue_changes() trong một giao dịch
+  C -> Q : push(SplitCueCommand)
+  C --> W : cuesChanged
+end
+U -> W : Ctrl+Z
+W -> Q : undo()
+Q -> C : SplitCueCommand.undo()
+C -> E : apply(change, UNDO)
+E -> R : apply_cue_changes()
+C --> W : cuesChanged
+@enduml

@@ -7,10 +7,11 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QModelIndex, QSettings, QStandardPaths, Qt, QThread, QUrl
+from PySide6.QtCore import QByteArray, QEventLoop, QModelIndex, QSettings, QStandardPaths, Qt, QThread, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QDockWidget,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QProgressBar,
+    QProgressDialog,
     QPushButton,
     QSplitter,
     QTableView,
@@ -27,24 +29,26 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.domain.editing import find_overlaps
 from app.domain.errors import AppError
-from app.domain.models import Cue, SegmentationRules
+from app.domain.models import Cue, SegmentationRules, Severity, ValidationIssue
 from app.services.container import Services
+from app.services.media_service import MediaStatus
 from app.services.project_service import DB_NAME, ProjectContext
 from app.services.transcription_service import TranscriptionResult, default_model_for
+from app.services.validation import CODE_LABELS, issues_by_cue, next_issue_row, summarize
 from app.ui.dialogs.new_project_dialog import VIDEO_FILTER, NewProjectDialog
 from app.ui.dialogs.retranscribe_dialog import RetranscribeDialog
 from app.ui.dialogs.vocabulary_dialog import VocabularyDialog
 from app.ui.dialogs.transcribe_dialog import TranscribeDialog
-from app.ui.formatting import format_decimal, media_summary
+from app.ui.formatting import MODEL_CHOICES, format_decimal, media_summary
 from app.ui.models.cue_table_model import COL_TEXT, COLUMN_SAMPLES, CueTableModel
 from app.ui.editing_controller import EditController
 from app.ui.playback_controller import PlaybackController
 from app.ui.recent_projects import RecentProjects
 from app.ui.widgets.cue_editor import CueEditorPanel
+from app.ui.widgets.validation_panel import ValidationPanel
 from app.ui.widgets.video_panel import VideoPanel
-from app.ui.workers import TranscriptionWorker
+from app.ui.workers import DownloadWorker, TranscriptionWorker
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +58,7 @@ def _model_key(language: str | None) -> str:
     return f"last_model/{language or 'auto'}"
 
 APP_NAME = "SubStudio"
+VALIDATE_DEBOUNCE_MS = 200
 
 ServicesFactory = Callable[[Path], Services]
 
@@ -83,6 +88,15 @@ class MainWindow(QMainWindow):
         self._editor.cuesChanged.connect(self._on_cues_changed)
         self._cue_editor = CueEditorPanel()
         self._focus_override: int | None = None
+        self._download_dialog: QProgressDialog | None = None
+        self._media_offline = False  # "Mở không có video" (Vòng 3, C1): chỉ xem/sửa chữ, tắt trình phát + nhận dạng
+        self._issues: list[ValidationIssue] = []
+        self._validation_panel = ValidationPanel()
+        # Kiểm tra lại tự động sau mỗi thay đổi, gom các thay đổi liên tiếp (debounce) — Vòng 3, B2.
+        self._validate_timer = QTimer(self)
+        self._validate_timer.setSingleShot(True)
+        self._validate_timer.setInterval(VALIDATE_DEBOUNCE_MS)
+        self._validate_timer.timeout.connect(self.revalidate_now)
         self._build_ui()
         self._build_menu()
         self.resize(1100, 700)
@@ -94,6 +108,7 @@ class MainWindow(QMainWindow):
         self._project_label = QLabel()
         self._project_label.setStyleSheet("font-size: 15px; font-weight: 600;")
         self._media_label = QLabel()
+        self._media_label.setWordWrap(True)  # cảnh báo dài không được đẩy cửa sổ rộng ra
         self._media_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self._import_btn = QPushButton("Nhập video…")
@@ -192,6 +207,18 @@ class MainWindow(QMainWindow):
         ed.deleteRequested.connect(self.delete_current)
         ed.reviewedRequested.connect(self.mark_current_reviewed)
 
+        # Bảng "Kiểm tra phụ đề" (dock, Vòng 3 B2).
+        self._validation_dock = QDockWidget("Kiểm tra phụ đề", self)
+        self._validation_dock.setObjectName("validation_dock")
+        self._validation_dock.setWidget(self._validation_panel)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._validation_dock)
+        self._validation_dock.hide()
+        vp = self._validation_panel
+        vp.issueActivated.connect(self.go_to_cue)
+        vp.extendSelectedRequested.connect(self.extend_selected)
+        vp.extendAllRequested.connect(self.extend_all)
+        vp.fixOverlapsRequested.connect(self.fix_overlaps)
+
         # Thanh trạng thái: thông điệp + tiến trình + nút Hủy.
         self._status_label = QLabel()
         self._progress = QProgressBar()
@@ -231,8 +258,21 @@ class MainWindow(QMainWindow):
         stack.canUndoChanged.connect(self._on_stack_state)
         stack.canRedoChanged.connect(self._on_stack_state)
 
+        check_menu = self.menuBar().addMenu("&Kiểm tra")
+        self._act_show_issues = self._validation_dock.toggleViewAction()
+        self._act_show_issues.setText("&Bảng kiểm tra phụ đề")
+        self._act_show_issues.setShortcut("F7")
+        check_menu.addAction(self._act_show_issues)
+        self._act_next_issue = self._action(check_menu, "Lỗi &kế tiếp", lambda: self.go_to_issue(True), "F8")
+        self._act_prev_issue = self._action(check_menu, "Lỗi &trước", lambda: self.go_to_issue(False), "Shift+F8")
+        check_menu.addSeparator()
+        self._act_extend_selected = self._action(check_menu, "&Nới thời gian (dòng chọn)", self.extend_selected)
+        self._act_extend_all = self._action(check_menu, "Nới thời gian (&mọi dòng đọc nhanh)", self.extend_all)
+        self._act_fix_overlaps = self._action(check_menu, "&Sửa chồng lấn", self.fix_overlaps)
+
         project_menu = self.menuBar().addMenu("&Dự án")
         self._act_vocabulary = self._action(project_menu, "&Từ điển dự án…", self.vocabulary_dialog)
+        self._act_relink = self._action(project_menu, "&Liên kết lại video…", self.relink_video_dialog)
 
         settings_menu = self.menuBar().addMenu("&Cài đặt")
         self._act_models_dir = self._action(settings_menu, "Thư mục mô hình…", self.choose_models_dir_dialog)
@@ -298,23 +338,31 @@ class MainWindow(QMainWindow):
         self._act_open.setEnabled(not running)
         self._act_models_dir.setEnabled(not running)
         self._act_vocabulary.setEnabled(ctx is not None and not running)
+        self._act_relink.setEnabled(ctx is not None and media is not None and self._media_offline and not running)
         self._act_undo.setEnabled(self._editor.stack.canUndo() and not running)
         self._act_redo.setEnabled(self._editor.stack.canRedo() and not running)
         self._act_shift.setEnabled(has_cues and not running)
+        for act in (self._act_next_issue, self._act_prev_issue, self._act_extend_selected, self._act_extend_all,
+                    self._act_fix_overlaps):  # fmt: skip
+            act.setEnabled(has_cues and not running)
+        self._validation_panel.setEnabled(not running)
         self._cue_editor.set_enabled_for_run(running)
-        self._cue_editor.insert_btn.setEnabled(media is not None and not running)
+        self._cue_editor.insert_btn.setEnabled(media is not None and not self._media_offline and not running)
         self._cue_editor.set_rules(ctx.project.rules if ctx else SegmentationRules())
         # B2: dự án mới luôn có video → nút "Nhập video…" chỉ hiện với dự án cũ (Vòng 1) chưa có video.
         legacy_without_media = ctx is not None and media is None
         self._import_btn.setVisible(legacy_without_media)
         self._import_btn.setEnabled(legacy_without_media and not running)
-        self._transcribe_btn.setEnabled(ctx is not None and media is not None and not running)
+        self._transcribe_btn.setEnabled(ctx is not None and media is not None and not self._media_offline and not running)
         self._act_export_srt.setEnabled(has_cues and not running)
         self._act_export_vtt.setEnabled(has_cues and not running)
 
         n = self._model.rowCount()
-        review = sum(self._model.cue_at(i).needs_review for i in range(n))
-        self._summary_label.setText(f"{n} phụ đề · {review} đoạn cần xem lại (tô vàng)" if n else "")
+        if n:
+            s = summarize(self._issues)
+            self._summary_label.setText(f"{n} phụ đề · {s.critical} lỗi nghiêm trọng · {s.warning} cảnh báo (F7: bảng kiểm tra)")
+        else:
+            self._summary_label.setText("")
 
     def _show_media(self) -> None:
         """Hiện thông tin video; cảnh báo đỏ nếu video gốc mất hoặc đã đổi."""
@@ -327,7 +375,8 @@ class MainWindow(QMainWindow):
         try:
             self._services.media.require_media(self._ctx)
         except AppError as exc:
-            self._media_label.setText(f"{media_summary(media)}\n⚠ {exc.user_message}")
+            offline = " Đang mở không có video: chỉ xem/sửa chữ (Dự án → Liên kết lại video…)." if self._media_offline else ""
+            self._media_label.setText(f"{media_summary(media)}\n⚠ {exc.user_message}{offline}")
             self._media_label.setStyleSheet("color: #b00020;")
             self._video_panel.set_source(None)
             return
@@ -339,6 +388,7 @@ class MainWindow(QMainWindow):
         self._model.set_cues(self._ctx.repo.list_cues() if self._ctx else [],
                              self._ctx.project.rules.max_cps if self._ctx else None)
         self._playback.set_cues(self._model.cues())  # cùng thứ tự (start_ms, id) → chỉ số dòng trùng nhau
+        self._validate_timer.start()  # kiểm tra lại sau khi các thay đổi liên tiếp lắng xuống
 
     # ================================================================ biên tập (C3)
 
@@ -385,11 +435,6 @@ class MainWindow(QMainWindow):
             self._syncing_selection = False
         self._bind_editor()
         self._refresh()
-        overlaps = find_overlaps(self._model.cues())
-        if overlaps:
-            first_row = (self._model.row_of_id(overlaps[0][0].id) or 0) + 1
-            # Chồng lấn chỉ cảnh báo ở Vòng 2 (kiểm tra đầy đủ: Vòng 3).
-            self._set_status(f"⚠ Có {len(overlaps)} chỗ chồng thời gian (đầu tiên: dòng {first_row} và {first_row + 1}).")
 
     # ================================================================ trình phát ↔ bảng
 
@@ -470,7 +515,7 @@ class MainWindow(QMainWindow):
 
     def set_start_from_playhead(self) -> bool:
         cue = self._cue_editor.cue
-        if cue is None:
+        if cue is None or self._media_offline:
             return False
         pos = self._video_panel.position_ms
         if pos >= cue.end_ms:
@@ -480,7 +525,7 @@ class MainWindow(QMainWindow):
 
     def set_end_from_playhead(self) -> bool:
         cue = self._cue_editor.cue
-        if cue is None:
+        if cue is None or self._media_offline:
             return False
         pos = self._video_panel.position_ms
         if pos <= cue.start_ms:
@@ -506,7 +551,7 @@ class MainWindow(QMainWindow):
         return self._editor.merge(self._model.cue_at(row), self._model.cue_at(row + 1))
 
     def insert_at_playhead(self) -> bool:
-        if not self._editable():
+        if not self._editable() or self._media_offline:
             return False
         media = self._ctx.repo.get_media() if self._ctx else None
         self._commit_pending_text()
@@ -550,6 +595,101 @@ class MainWindow(QMainWindow):
     def _set_status(self, text: str) -> None:
         self._status_label.setText(text)
 
+    # ================================================================ kiểm tra phụ đề (Vòng 3, B)
+
+    @property
+    def validation_panel(self) -> ValidationPanel:
+        return self._validation_panel
+
+    @property
+    def issues(self) -> list[ValidationIssue]:
+        return list(self._issues)
+
+    def _media_end_ms(self) -> int | None:
+        media = self._ctx.repo.get_media() if self._ctx else None
+        return media.duration_ms if media and media.duration_ms else None
+
+    def _check(self) -> list[ValidationIssue]:
+        if self._ctx is None:
+            return []
+        return self._services.validation.check(self._model.cues(), self._ctx.project.rules, self._media_end_ms())
+
+    def revalidate_now(self) -> list[ValidationIssue]:
+        self._validate_timer.stop()
+        self._issues = self._check()
+        self._model.set_issues(issues_by_cue(self._issues))
+        self._validation_panel.set_issues(self._issues, self._model.row_of_id)
+        self._refresh()
+        return self.issues
+
+    def go_to_cue(self, cue_id: int | None) -> None:
+        row = self._model.row_of_id(cue_id)
+        if row is None:
+            return
+        if self._table.currentIndex().row() == row:
+            self._playback.seek_to_row(row)  # đã chọn sẵn → chỉ tua
+        else:
+            self._table.selectRow(row)  # → _on_table_row_changed: lưu chữ đang sửa, tua tới dòng
+        self._table.scrollTo(self._model.index(row, 0), QTableView.ScrollHint.EnsureVisible)
+
+    def go_to_issue(self, forward: bool = True) -> bool:
+        """F8 / Shift+F8."""
+        if self._validate_timer.isActive():
+            self.revalidate_now()
+        rows = [r for r in (self._model.row_of_id(i.cue_id) for i in self._issues) if r is not None]
+        row = next_issue_row(rows, self._table.currentIndex().row(), forward)
+        if row is None:
+            self._set_status("✔ Không có lỗi nào.")
+            return False
+        self.go_to_cue(self._model.cue_at(row).id)
+        return True
+
+    def _selected_or_current_ids(self) -> set[int]:
+        cues = self.selected_cues() or ([self.current_cue()] if self.current_cue() else [])
+        return {c.id for c in cues if c is not None and c.id is not None}
+
+    def extend_selected(self) -> bool:
+        ids = self._selected_or_current_ids()
+        return self._extend(ids) if ids else False
+
+    def extend_all(self) -> bool:
+        return self._extend(None)
+
+    def _extend(self, target_ids: set[int] | None) -> bool:
+        if not self._editable():
+            return False
+        self._commit_pending_text()
+        ok = self._editor.extend_for_cps(self._model.cues(), self._ctx.project.rules, target_ids, self._media_end_ms())
+        if not ok:
+            self._set_status("Không dòng nào nới thêm được (đã đủ chậm hoặc không còn khoảng trống phía sau).")
+        return ok
+
+    def fix_overlaps(self) -> bool:
+        if not self._editable():
+            return False
+        self._commit_pending_text()
+        ok = self._editor.fix_overlaps(self._model.cues(), self._ctx.project.rules)
+        if not ok:
+            self._set_status("Không có chỗ chồng lấn nào sửa tự động được.")
+        return ok
+
+    def check_before_export(self) -> bool:
+        """Lỗi critical → chặn, mở bảng lỗi; chỉ có cảnh báo → hỏi "Vẫn xuất?" kèm số lượng theo mã."""
+        self._commit_pending_text()
+        issues = self.revalidate_now()
+        s = summarize(issues)
+        details = "\n".join(f"• {CODE_LABELS.get(code, code)}: {n}" for code, n in s.by_code.items())
+        if s.critical:
+            self._validation_dock.show()
+            first = next(i for i in issues if i.severity is Severity.CRITICAL)
+            self.go_to_cue(first.cue_id)  # tới thẳng lỗi nghiêm trọng đầu tiên
+            self._show_error(f"Chưa thể xuất: còn {s.critical} lỗi nghiêm trọng cần sửa trước.\n\n{details}\n\n"
+                             "Xem bảng “Kiểm tra phụ đề” (F8 để nhảy tới lỗi).")  # fmt: skip
+            return False
+        if s.warning:
+            return self._confirm(f"Phụ đề còn {s.warning} cảnh báo:\n\n{details}\n\nVẫn xuất?")
+        return True
+
     # ================================================================ hộp thoại (tách riêng để test thay thế)
 
     def _show_error(self, message: str, detail: str = "") -> None:
@@ -564,10 +704,18 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, APP_NAME, message)
 
     def _confirm(self, message: str) -> bool:
-        answer = QMessageBox.question(self, APP_NAME, message,
-                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                                      QMessageBox.StandardButton.No)  # fmt: skip
-        return answer == QMessageBox.StandardButton.Yes
+        box, yes_btn = self._confirm_box(message)
+        box.exec()
+        return box.clickedButton() is yes_btn
+
+    def _confirm_box(self, message: str) -> tuple[QMessageBox, QPushButton]:
+        """Hộp hỏi Có/Không; mặc định và phím Esc là "Không"."""
+        box = QMessageBox(QMessageBox.Icon.Question, APP_NAME, message, QMessageBox.StandardButton.NoButton, self)
+        yes_btn = box.addButton("Có", QMessageBox.ButtonRole.YesRole)
+        no_btn = box.addButton("Không", QMessageBox.ButtonRole.NoRole)
+        box.setDefaultButton(no_btn)
+        box.setEscapeButton(no_btn)
+        return box, yes_btn
 
     def _guard(self, action: Callable[[], object]) -> bool:
         """Chạy thao tác; AppError → hộp thoại tiếng Việt. Trả về True nếu thành công."""
@@ -637,13 +785,78 @@ class MainWindow(QMainWindow):
         if self._ctx is not None:
             self._ctx.close()
         self._ctx = ctx
+        self._media_offline = False
         self._editor.clear()
         self._recent.add(ctx.folder)
         self._load_cues()
+        self._resolve_media()
         self._refresh()
         self._show_media()
 
     # ================================================================ video
+
+    # ================================================================ liên kết lại video (Vòng 3, C1 — FR-03)
+
+    @property
+    def media_offline(self) -> bool:
+        return self._media_offline
+
+    def _ask_missing_media(self, message: str) -> bool:
+        """True = "Tìm video…", False = "Mở không có video" — tách riêng để test thay thế."""
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME, message, QMessageBox.StandardButton.NoButton, self)
+        box.setWindowTitle("Không tìm thấy video")
+        find_btn = box.addButton("Tìm video…", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Mở không có video", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(find_btn)
+        box.exec()
+        return box.clickedButton() is find_btn
+
+    def _pick_video(self, start_dir: Path) -> Path | None:
+        path, _ = QFileDialog.getOpenFileName(self, "Tìm video của dự án", str(start_dir), VIDEO_FILTER)
+        return Path(path) if path else None
+
+    def _resolve_media(self) -> None:
+        """Mở dự án: video gốc mất/đổi → hỏi Tìm video… / Mở không có video; chọn sai thì báo lý do rồi hỏi lại."""
+        if self._ctx is None:
+            return
+        status = self._services.media.media_status(self._ctx)
+        if status in (MediaStatus.OK, MediaStatus.NONE):
+            return
+        media = self._ctx.repo.get_media()
+        assert media is not None
+        if status is MediaStatus.MISSING:
+            message = (f"Không tìm thấy video gốc của dự án:\n{media.path}\n\n"
+                       "Video có thể đã bị di chuyển, đổi tên hoặc xóa.")  # fmt: skip
+        else:
+            message = (f"Video gốc đã thay đổi kể từ khi nhập vào dự án (khác kích thước hoặc thời điểm sửa):\n"
+                       f"{media.path}\n\nHãy chọn lại đúng video (cùng thời lượng).")  # fmt: skip
+        while self._ask_missing_media(message):
+            path = self._pick_video(media.path.parent if media.path.parent.is_dir() else self._default_location())
+            if path is not None and self.relink_video(path):
+                return
+        self._media_offline = True
+        self._set_status("Đang mở không có video: chỉ xem/sửa chữ; trình phát và tạo phụ đề tạm tắt.")
+
+    def relink_video_dialog(self) -> None:
+        if self._ctx is None or self.is_running:
+            return
+        media = self._ctx.repo.get_media()
+        start = media.path.parent if media and media.path.parent.is_dir() else self._default_location()
+        path = self._pick_video(start)
+        if path is not None:
+            self.relink_video(path)
+
+    def relink_video(self, path: Path) -> bool:
+        if self._ctx is None or self.is_running:
+            return False
+        ctx = self._ctx
+        if not self._guard(lambda: self._services.media.relink_media(ctx, path)):
+            return False
+        self._media_offline = False
+        self._refresh()
+        self._show_media()
+        self._set_status(f"Đã liên kết lại video: {path}")
+        return True
 
     # ================================================================ từ điển dự án
 
@@ -704,7 +917,77 @@ class MainWindow(QMainWindow):
             return
         self._settings.setValue(_model_key(dialog.language), dialog.model_name)
         self._settings.setValue("last_language", dialog.language or "")
+        if not self.ensure_model(dialog.model_name):
+            return
         self.start_transcription(dialog.model_name, dialog.language)
+
+    # ---------------------------------------------------------------- tải mô hình lần đầu (Vòng 3, E1)
+
+    def ensure_model(self, model_name: str) -> bool:
+        """Mô hình chưa có trên máy → hỏi rồi tải (có tiến trình, hủy được). True nếu đã sẵn sàng."""
+        if self._services.transcription.is_model_downloaded(model_name):
+            return True
+        size = next((mb for name, _, mb in MODEL_CHOICES if name == model_name), None)
+        about = f" (khoảng {size:,} MB)".replace(",", ".") if size else ""
+        if not self._confirm(f"Mô hình “{model_name}” chưa có trên máy{about}.\n\n"
+                             f"Cần kết nối Internet để tải về một lần, lưu tại:\n{self.models_dir}\n\nTải ngay?"):  # fmt: skip
+            return False
+        return self.download_model(model_name)
+
+    def download_model(self, model_name: str) -> bool:
+        dialog = QProgressDialog(f"Đang chuẩn bị tải mô hình {model_name}…", "Hủy", 0, 1000, self)
+        dialog.setWindowTitle("Tải mô hình")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(0)
+        dialog.setAutoClose(False)
+        dialog.setAutoReset(False)
+        dialog.setMinimumWidth(460)
+        thread = QThread(self)
+        worker = DownloadWorker(self._services.transcription, model_name)
+        worker.moveToThread(thread)
+        outcome: list[tuple[str, str, str]] = []
+
+        thread.started.connect(worker.run)
+        # Phải là phương thức của QObject: hàm lồng/lambda bị gọi ngay trong luồng tải → vẽ hộp thoại sai luồng → sập.
+        worker.progress.connect(self._on_download_progress)
+        worker.succeeded.connect(lambda: outcome.append(("ok", "", "")))
+        worker.failed.connect(lambda m, d: outcome.append(("failed", m, d)))
+        worker.cancelled.connect(lambda: outcome.append(("cancelled", "", "")))
+        worker.done.connect(thread.quit)
+        # Gọi trực tiếp ở luồng giao diện (lambda): nếu cancel là @Slot của worker, Qt sẽ xếp hàng sang luồng worker —
+        # luồng đó đang bận chạy run() nên lệnh hủy chỉ tới khi tải xong. cancel() chỉ bật threading.Event nên an toàn.
+        dialog.canceled.connect(lambda: worker.cancel())
+        loop = QEventLoop(self)
+        thread.finished.connect(loop.quit)
+        self._download_dialog = dialog  # cho test bấm Hủy
+        thread.start()
+        dialog.show()
+        loop.exec()
+        dialog.close()
+        thread.wait()
+        worker.deleteLater()
+        thread.deleteLater()
+        self._download_dialog = None
+        kind, message, detail = outcome[0] if outcome else ("failed", "Tải mô hình bị gián đoạn.", "")
+        if kind == "ok":
+            self._set_status(f"Đã tải mô hình {model_name}.")
+            return True
+        if kind == "cancelled":
+            self._set_status("Đã hủy tải mô hình. Tệp đang tải dở sẽ được tải lại từ đầu ở lần sau.")
+            return False
+        self._show_error(message, detail)
+        return False
+
+    def _on_download_progress(self, fraction: float | None, message: str) -> None:
+        dialog = self._download_dialog
+        if dialog is None:
+            return
+        if fraction is None:
+            dialog.setRange(0, 0)
+        else:
+            dialog.setRange(0, 1000)
+            dialog.setValue(int(fraction * 1000))
+        dialog.setLabelText(message)
 
     def model_for_language(self, language: str | None) -> str:
         """Mô hình đã dùng lần trước cho ngôn ngữ này; chưa có → mặc định theo ngôn ngữ (CLAUDE.md, Vòng 2 quyết định 9)."""
@@ -728,12 +1011,12 @@ class MainWindow(QMainWindow):
             return False
         if backup and self._ctx is not None:
             dst = self._services.export.backup_path(self._ctx, "srt", datetime.now())
-            if self.export("srt", dst) is None:
+            if self.export("srt", dst, check=False) is None:
                 return False  # không xuất được bản lưu → không thay, tránh mất bản sửa
         return True
 
     def start_transcription(self, model_name: str, language: str | None) -> bool:
-        if self._ctx is None or self.is_running:
+        if self._ctx is None or self.is_running or self._media_offline:
             return False
         thread = QThread(self)
         worker = TranscriptionWorker(self._services.transcription, self._ctx, model_name, language)
@@ -764,8 +1047,8 @@ class MainWindow(QMainWindow):
             return
         self._worker.cancel()
         self._cancel_btn.setEnabled(False)
-        self._cancel_btn.setText("Đang hủy…")
-        self._set_status("Đang hủy… (nếu đang nạp mô hình, cần chờ nạp xong mới dừng được)")
+        self._cancel_btn.setText("Đang dừng…")
+        self._set_status("Đang dừng… (có thể mất tới ~10 s với mô hình lớn)")
 
     def _on_progress(self, fraction: float | None, message: str) -> None:
         if fraction is None:
@@ -812,14 +1095,14 @@ class MainWindow(QMainWindow):
     # ================================================================ xuất
 
     def export_dialog(self, fmt: str) -> None:
-        if self._ctx is None:
+        if self._ctx is None or not self.check_before_export():
             return
         default = self._services.export.default_path(self._ctx, fmt)
         path, _ = QFileDialog.getSaveFileName(self, f"Xuất {fmt.upper()}", str(default),
                                               f"Phụ đề {fmt.upper()} (*.{fmt})")  # fmt: skip
         if not path:
             return
-        out = self.export(fmt, Path(path))
+        out = self.export(fmt, Path(path), check=False)
         if out is not None:
             box = QMessageBox(QMessageBox.Icon.Information, APP_NAME, f"Đã xuất phụ đề:\n{out}",
                               QMessageBox.StandardButton.Ok, self)  # fmt: skip
@@ -828,8 +1111,11 @@ class MainWindow(QMainWindow):
             if box.clickedButton() is open_btn:
                 QDesktopServices.openUrl(QUrl.fromLocalFile(str(out.parent)))
 
-    def export(self, fmt: str, dst: Path | None = None) -> Path | None:
+    def export(self, fmt: str, dst: Path | None = None, check: bool = True) -> Path | None:
+        """``check=False``: đã kiểm tra ở hộp thoại, hoặc bản lưu dự phòng trước khi nhận dạng lại (luôn xuất)."""
         if self._ctx is None or self.is_running:
+            return None
+        if check and not self.check_before_export():
             return None
         ctx = self._ctx
         result: list[Path] = []

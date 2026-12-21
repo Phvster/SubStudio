@@ -95,7 +95,8 @@ def test_split_uses_word_timing_and_reuses_id_on_redo(env) -> None:
     a, b = done[0], done[1]
     assert (a.text, b.text) == ("từ00 từ01", "từ02 từ03.")
     words = make_segments(3)[0].words
-    assert a.end_ms == b.start_ms == words[2].start_ms  # mốc chia = mốc của từ "từ02"
+    assert b.start_ms == words[2].start_ms  # mốc chia = mốc của từ "từ02"
+    assert b.start_ms - a.end_ms == 80  # giữ min_gap nên không sinh cảnh báo "Quá sát dòng sau"
     assert a.id == original[0].id and b.id not in {c.id for c in original}
 
 

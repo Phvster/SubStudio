@@ -1,0 +1,35 @@
+@startuml h4_1_kien_truc
+title Kiến trúc phân lớp
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+top to bottom direction
+package "Lớp Giao diện (app/ui)" as UI {
+  [MainWindow]
+  [EditController]
+  [PlaybackController]
+}
+package "Lớp Dịch vụ (app/services)" as SV {
+  [Dịch vụ nghiệp vụ] as S
+  [Giao diện trừu tượng\nIProbe, IAudioExtractor,\nICompoundDetector] as P
+}
+package "Lớp Hạ tầng (app/infra)" as IN {
+  [media] 
+  [asr]
+  [storage]
+  [subtitles]
+  [nlp]
+}
+package "Lớp Miền (app/domain)" as DM {
+  [Mô hình và logic thuần] as D
+}
+[bootstrap] as B
+UI --> SV
+UI --> DM
+SV --> IN
+SV --> DM
+IN --> DM
+B ..> SV : lắp ráp
+B ..> IN : khởi tạo
+note bottom of DM : Không phụ thuộc Qt, SQLite, FFmpeg.\nKiểm tra tự động bằng test_architecture.py
+@enduml

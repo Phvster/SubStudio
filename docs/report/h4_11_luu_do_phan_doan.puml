@@ -1,0 +1,35 @@
+@startuml h4_11_luu_do_phan_doan
+title Lưu đồ thuật toán phân đoạn phụ đề
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+start
+:Gộp từ của mọi đoạn theo thời gian;
+:nhóm = rỗng;
+while (Còn từ?) is (còn)
+  :Lấy từ kế tiếp;
+  note right
+    Cần ngắt khi: quá số ký tự,
+    khoảng lặng >= pause_ms,
+    quá max_duration_ms,
+    hoặc đã hết câu.
+  end note
+  while (nhóm khác rỗng và cần ngắt?) is (có)
+    if (Quá ký tự hoặc quá thời lượng?) then (có)
+      :Chọn điểm cắt có điểm phạt thấp nhất;
+      :Chốt phần đầu, giữ phần còn lại trong nhóm;
+    else (không)
+      :Chốt cả nhóm;
+    endif
+  endwhile (không)
+  :Thêm từ vào nhóm;
+endwhile (hết)
+:Chốt nhóm cuối (nếu có);
+:Chỉnh mốc: không chồng lấn, giữ min_gap_ms,
+kéo dài tới min_duration_ms nếu còn chỗ;
+:Chia tối đa max_lines dòng chữ,
+tránh tách từ ghép tiếng Việt;
+:Đánh dấu cần xem lại
+nếu có từ xác suất thấp;
+stop
+@enduml

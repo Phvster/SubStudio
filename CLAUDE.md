@@ -104,6 +104,15 @@ scripts/           # Công cụ dòng lệnh: run_pipeline.py, measure.py
    PhoWhisper-small bị loại: không dấu câu/chữ hoa (ngắt "hết câu" vô dụng), số viết bằng chữ, ảo giác cuối clip (WER 101%).
    Vẫn còn ~8% lỗi tiếng Việt → giá trị nằm ở công cụ sửa (Phần C); báo cáo phải nói rõ.
 
+## Quyết định đã chốt (Vòng 3) — từ `rounds/VONG3_HUONG_DAN.md`
+1. Tập thử ≥ 4 clip tiếng Việt; chép chuẩn theo LỜI NÓI (`docs/measurements/QUY_UOC_CHEP.md`); WER gộp = tổng lỗi / tổng từ.
+2. CPS > max_cps chỉ CẢNH BÁO, không chặn xuất; lệnh "Nới thời gian" (hoàn tác được) kéo end vào khoảng trống sau, giữ min_gap.
+3. ValidationService: critical (START_GE_END, OUT_OF_RANGE, OVERLAP, EMPTY_TEXT) chặn xuất; warning hỏi "Vẫn xuất?".
+4. Ngắt dòng không tách từ ghép: thử tối đa 2 giờ, thư viện phải được duyệt trước (giấy phép, dung lượng, không kéo torch).
+5. Turbo trả ít segment: giữ nguyên; needs_review theo xác suất từng từ. QSettings cũ: giữ nguyên.
+6. Đóng gói PyInstaller onedir; mô hình mặc định `<thư mục exe>/models`; ffmpeg/ffprobe đi kèm, ưu tiên hơn PATH.
+7. Sau Vòng 3 đóng băng mã (tag `v1.0`); từ 23/12 chỉ sửa lỗi.
+
 ## Vòng hiện tại
-Hướng dẫn từng vòng nằm trong `rounds/` (VONG1_HUONG_DAN.md, VONG2_HUONG_DAN.md, …). Vòng đang làm: **Vòng 2**
-(`rounds/VONG2_HUONG_DAN.md`). Chỉ làm phạm vi của vòng đó.
+Hướng dẫn từng vòng nằm trong `rounds/` (VONG1_HUONG_DAN.md, VONG2_HUONG_DAN.md, …). Vòng đang làm: **Vòng 3**
+(`rounds/VONG3_HUONG_DAN.md`). Chỉ làm phạm vi của vòng đó.

@@ -364,3 +364,124 @@ def test_transcription_without_vocabulary_sends_no_hints(env) -> None:
     result = _service(env, engine).run(env["ctx"], "small", "vi")
     assert engine.transcribe_calls[0]["initial_prompt"] is None and engine.transcribe_calls[0]["hotwords"] is None
     assert "hotwords" not in result.run.params and result.run.params["vocabulary_terms"] == []
+
+
+# ---------- Liên kết lại video (Vòng 3, C1) ----------
+
+
+def _reopen(env, ctx):
+    folder = ctx.folder
+    ctx.close()
+    return env["projects"].open_project(folder)
+
+
+def test_media_status_ok_missing_changed(env, video: Path) -> None:
+    from app.services.media_service import MediaStatus
+
+    media, ctx = env["media"], env["ctx"]
+    assert media.media_status(ctx) is MediaStatus.OK
+    video.write_bytes(b"\x01" * 4096)  # cùng chỗ, khác kích thước
+    assert media.media_status(ctx) is MediaStatus.CHANGED
+    video.unlink()
+    assert media.media_status(ctx) is MediaStatus.MISSING
+    with pytest.raises(AppError, match="Không tìm thấy video gốc"):
+        media.require_media(ctx)
+
+
+def test_relink_moved_video_updates_path_in_db(env, video: Path, vn_dir: Path) -> None:
+    from app.services.media_service import MediaStatus
+
+    media, ctx = env["media"], env["ctx"]
+    media.ensure_audio(ctx)
+    moved = vn_dir / "thư mục khác" / "video gốc.mp4"
+    moved.parent.mkdir()
+    video.rename(moved)
+    assert media.media_status(ctx) is MediaStatus.MISSING
+    result = media.relink_media(ctx, moved)
+    relinked_at = env["clock"].t
+    assert result.path == moved.resolve() and media.media_status(ctx) is MediaStatus.OK
+    assert ctx.audio_path.is_file()  # cùng tệp (cùng kích thước) → giữ cache âm thanh
+    ctx2 = _reopen(env, ctx)  # lưu bền: mở lại vẫn đúng đường dẫn mới
+    try:
+        assert ctx2.repo.get_media().path == moved.resolve()
+        assert ctx2.project.updated_at == relinked_at
+        assert media.require_media(ctx2).path == moved.resolve()
+    finally:
+        env["ctx"] = ctx2
+
+
+def test_relink_renamed_video_with_other_size_clears_audio_cache(env, video: Path, vn_dir: Path) -> None:
+    media, ctx = env["media"], env["ctx"]
+    media.ensure_audio(ctx)
+    renamed = vn_dir / "đổi tên.mp4"
+    renamed.write_bytes(b"\x00" * 3000)  # vd. xuất lại cùng nội dung, khác kích thước
+    video.unlink()
+    media.relink_media(ctx, renamed)
+    assert not ctx.audio_path.exists()
+    assert ctx.repo.get_media().file_size == 3000
+
+
+def test_relink_rejects_other_duration_or_no_audio_and_keeps_project(env, video: Path, vn_dir: Path) -> None:
+    media, ctx, probe = env["media"], env["ctx"], env["probe"]
+    original = ctx.repo.get_media()
+    other = vn_dir / "video khác.mp4"
+    other.write_bytes(b"\x00" * 2048)
+    probe.duration_ms = original.duration_ms + 101
+    with pytest.raises(AppError, match="lệch 0,10 s"):
+        media.relink_media(ctx, other)
+    probe.duration_ms = original.duration_ms - 100  # đúng ngưỡng ±100 ms → nhận
+    probe.has_audio = False
+    with pytest.raises(AppError, match="không có âm thanh"):
+        media.relink_media(ctx, other)
+    with pytest.raises(AppError, match="Không tìm thấy tệp"):
+        media.relink_media(ctx, vn_dir / "không có.mp4")
+    assert ctx.repo.get_media() == original
+    probe.has_audio = True
+    assert media.relink_media(ctx, other).path == other.resolve()
+
+
+def test_relink_problem_messages() -> None:
+    from app.domain.models import MediaFile
+    from app.services.media_service import relink_problem
+
+    base = MediaFile(Path("a.mp4"), 1, 1, 41_317, 1920, 1080, 60.0, "h264", "aac", True)
+    from dataclasses import replace
+
+    assert relink_problem(base, replace(base, duration_ms=41_417)) is None
+    assert "lệch" in relink_problem(base, replace(base, duration_ms=41_418))
+    assert "âm thanh" in relink_problem(base, replace(base, has_audio=False, audio_codec=None))
+
+
+# ---------- Tải mô hình lần đầu (Vòng 3, E1) ----------
+
+
+def test_download_model_reports_megabytes(env) -> None:
+    engine = FakeAsrEngine()
+    events: list[tuple[float | None, str]] = []
+    _service(env, engine).download_model("medium", on_progress=lambda f, m: events.append((f, m)))
+    assert events[0][0] is None and "kết nối" in events[0][1]
+    assert events[-1][0] == 1.0 and "medium: 4/4 MB" in events[-1][1]
+    assert engine.is_downloaded("medium")
+
+
+def test_download_model_cancel_and_error(env) -> None:
+    from app.domain.errors import OperationCancelled
+
+    engine = FakeAsrEngine()
+    with pytest.raises(OperationCancelled):
+        _service(env, engine).download_model("medium", should_cancel=lambda: True)
+    engine.download_error = AppError("Không tải được mô hình 'medium'. Lần đầu dùng một mô hình cần kết nối Internet")
+    with pytest.raises(AppError, match="Internet"):
+        _service(env, engine).download_model("medium")
+    assert not engine.is_downloaded("medium")
+
+
+def test_huggingface_telemetry_disabled() -> None:
+    """CLAUDE.md cấm telemetry: biến phải được đặt khi nạp engine, trước khi huggingface_hub được import."""
+    import subprocess
+    import sys
+
+    code = ("import app.infra.asr.faster_whisper_engine, huggingface_hub.constants as c; "
+            "print(c.HF_HUB_DISABLE_TELEMETRY)")  # fmt: skip
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "True"

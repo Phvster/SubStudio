@@ -1,0 +1,74 @@
+@startuml h4_4_lop_mien
+title Biểu đồ lớp: Lớp Miền
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+hide empty members
+class Project {
+  id, name
+  created_at, updated_at
+  schema_version
+}
+class SegmentationRules {
+  max_chars_per_line = 42
+  max_lines = 2
+  min_duration_ms = 833
+  max_duration_ms = 7000
+  max_cps = 17.0
+  min_gap_ms = 80
+  pause_ms = 500
+}
+class MediaFile {
+  path, file_size, mtime
+  duration_ms, width, height, fps
+  has_audio
+}
+class TranscriptionRun {
+  engine, model_name, language
+  params, elapsed_ms
+}
+class Segment <<bất biến>> {
+  idx, start_ms, end_ms, text
+  avg_logprob, no_speech_prob
+}
+class Word <<bất biến>> {
+  idx, start_ms, end_ms, text
+  probability
+}
+class Cue {
+  start_ms, end_ms, text
+  needs_review, edited_at
+  duration_ms()
+  cps()
+}
+class ValidationIssue {
+  cue_id, code, message
+}
+enum RunStatus {
+  running
+  done
+  cancelled
+  failed
+}
+enum CueSource {
+  ai
+  manual
+  imported
+}
+enum Severity {
+  critical
+  warning
+}
+Project *-- "1" SegmentationRules
+Project *-- "1" MediaFile
+Project *-- "0..*" TranscriptionRun
+Project *-- "0..*" Cue
+TranscriptionRun *-- "0..*" Segment
+Segment *-- "0..*" Word
+Cue "0..*" --> "0..1" Segment : từ đầu tiên thuộc
+ValidationIssue ..> Cue : chỉ ra lỗi của
+TranscriptionRun --> RunStatus
+Cue --> CueSource
+ValidationIssue --> Severity
+note bottom of Project : Quan hệ chứa được thể hiện\nqua khóa ngoại trong CSDL
+@enduml

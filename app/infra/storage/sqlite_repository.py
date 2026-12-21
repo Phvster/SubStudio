@@ -24,12 +24,13 @@ from app.domain.models import (
     Word,
 )
 
+from app.infra.runtime import resource_path
 from app.infra.storage.migrations import migrate
 
 logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 3  # v2 (Vòng 2): vocabulary_term · v3 (Vòng 2): cue.edited_at, edit_log
-_SCHEMA_FILE = Path(__file__).with_name("schema.sql")
+_SCHEMA_FILE = resource_path("app", "infra", "storage", "schema.sql")  # sys._MEIPASS khi chạy bản đóng gói
 
 _NOT_A_PROJECT = "Tệp này không phải tệp dự án SubStudio hoặc đã bị hỏng."
 
@@ -223,6 +224,14 @@ class SqliteProjectRepository:
                     "Dự án này đã có video. Muốn dùng video khác, hãy tạo dự án mới.", detail=repr(exc)
                 ) from exc
             raise
+
+    def relink_media(self, path: Path, file_size: int, mtime: int, now_ms: int) -> None:
+        with self._tx() as c:
+            cur = c.execute("UPDATE media_file SET path = ?, file_size = ?, mtime = ? WHERE project_id = ?",
+                            (str(path), file_size, mtime, self._project_id))  # fmt: skip
+            if cur.rowcount != 1:
+                raise AppError("Dự án chưa có video để liên kết lại.", detail="media_file trống")
+            c.execute("UPDATE project SET updated_at = ? WHERE id = ?", (now_ms, self._project_id))
 
     # ------------------------------------------------------------ từ điển dự án
 

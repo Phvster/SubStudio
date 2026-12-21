@@ -21,7 +21,7 @@ from app.domain.errors import AppError
 from app.domain.models import Cue, CueSource, SegmentationRules
 from app.services.common import Clock, epoch_ms
 from app.services.project_service import ProjectContext
-from app.services.segmentation import wrap_lines
+from app.services.segmentation import ICompoundDetector, wrap_lines
 
 logger = logging.getLogger(__name__)
 
@@ -50,13 +50,14 @@ class CueChange:
         return self.before[0] if self.before else None
 
 
-def _rewrap(text: str, rules: SegmentationRules) -> str:
-    return "\n".join(wrap_lines(text.split(), rules.max_chars_per_line, rules.max_lines))
+def _rewrap(text: str, rules: SegmentationRules, compounds: ICompoundDetector | None = None) -> str:
+    return "\n".join(wrap_lines(text.split(), rules.max_chars_per_line, rules.max_lines, compounds))
 
 
 class EditingService:
-    def __init__(self, clock: Clock = epoch_ms) -> None:
+    def __init__(self, clock: Clock = epoch_ms, compounds: ICompoundDetector | None = None) -> None:
         self._clock = clock
+        self._compounds = compounds  # tách/gộp ngắt dòng lại: tránh cắt đôi từ ghép (Vòng 3, Phần D)
 
     # ------------------------------------------------------------ áp dụng
 
@@ -101,14 +102,14 @@ class EditingService:
         rules = ctx.project.rules
         # Chữ chưa bị người dùng sửa (source=ai) → đối chiếu được với từ AI để lấy mốc chia chính xác.
         words = ctx.repo.get_cue_words(cue) if cue.source is CueSource.AI else []
-        a, b = self._checked(lambda: editing.split_cue(cue, char_pos, self._clock(), words))
-        a, b = replace(a, text=_rewrap(a.text, rules)), replace(b, text=_rewrap(b.text, rules))
+        a, b = self._checked(lambda: editing.split_cue(cue, char_pos, self._clock(), words, rules.min_gap_ms))
+        a, b = replace(a, text=_rewrap(a.text, rules, self._compounds)), replace(b, text=_rewrap(b.text, rules, self._compounds))
         return CueChange("Tách dòng", (cue,), (a, b), focus_index=1)
 
     def plan_merge(self, ctx: ProjectContext, first: Cue, second: Cue) -> CueChange:
         if second.start_ms < first.start_ms:
             first, second = second, first
-        text = _rewrap(f"{editing.flatten(first.text)} {editing.flatten(second.text)}", ctx.project.rules)
+        text = _rewrap(f"{editing.flatten(first.text)} {editing.flatten(second.text)}", ctx.project.rules, self._compounds)
         merged = editing.merge_cues(first, second, self._clock(), text=text)
         return CueChange("Gộp dòng", (first, second), (merged,))
 
@@ -129,6 +130,28 @@ class EditingService:
         shifted = self._checked(lambda: editing.shift_cues(cues, delta_ms, self._clock()))
         sign = "+" if delta_ms > 0 else "−"
         return CueChange(f"Dịch {len(cues)} dòng {sign}{abs(delta_ms)} ms", tuple(cues), tuple(shifted))
+
+    def plan_extend_for_cps(
+        self,
+        cues: Sequence[Cue],
+        rules: SegmentationRules,
+        target_ids: set[int] | None = None,
+        media_end_ms: int | None = None,
+    ) -> CueChange | None:
+        """"Nới thời gian" (Vòng 3, B2). ``target_ids=None`` → mọi dòng CPS_TOO_HIGH. None nếu không dòng nào nới được."""
+        changed = editing.extend_for_cps(cues, target_ids, rules, self._clock(), media_end_ms)
+        if not changed:
+            return None
+        by_id = {c.id: c for c in cues}
+        return CueChange(f"Nới thời gian {len(changed)} dòng", tuple(by_id[c.id] for c in changed), tuple(changed))
+
+    def plan_fix_overlaps(self, cues: Sequence[Cue], rules: SegmentationRules) -> CueChange | None:
+        """"Sửa chồng lấn" (Vòng 3, B2). None nếu không có chồng lấn sửa được."""
+        changed = editing.fix_overlaps(cues, rules, self._clock())
+        if not changed:
+            return None
+        by_id = {c.id: c for c in cues}
+        return CueChange(f"Sửa chồng lấn {len(changed)} dòng", tuple(by_id[c.id] for c in changed), tuple(changed))
 
     # ------------------------------------------------------------ nội bộ
 

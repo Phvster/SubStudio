@@ -39,6 +39,7 @@ from app.ui.models.cue_table_model import (  # noqa: E402
     REVIEW_BACKGROUND,
     REVIEW_FOREGROUND,
     REVIEW_MARK,
+    WARNING_BACKGROUND,
     CueTableModel,
 )
 from app.ui.recent_projects import RecentProjects, normalize_list, push_recent  # noqa: E402
@@ -136,7 +137,8 @@ def test_cue_table_review_row_has_background_and_foreground(qapp) -> None:
     for col in range(model.columnCount()):
         bg = model.data(model.index(0, col), Qt.ItemDataRole.BackgroundRole)
         fg = model.data(model.index(0, col), Qt.ItemDataRole.ForegroundRole)
-        assert bg.color() == REVIEW_BACKGROUND
+        # Cột ⚠ dùng màu theo mức lỗi (Vòng 3, B2) — cũng là cặp nền + chữ cố định.
+        assert bg.color() == (WARNING_BACKGROUND if col == COL_REVIEW else REVIEW_BACKGROUND)
         assert fg is not None, f"cột {COLUMNS[col]} thiếu ForegroundRole"
     assert _contrast(REVIEW_BACKGROUND, REVIEW_FOREGROUND) >= 7.0  # WCAG AAA
     # Chữ trắng (giao diện tối) trên nền vàng là lỗi Vòng 1 — tương phản kém:
@@ -260,6 +262,18 @@ def _buttons(w: MainWindow) -> tuple[bool, bool, bool]:
     return w._import_btn.isEnabled(), w._transcribe_btn.isEnabled(), w._act_export_srt.isEnabled()
 
 
+def test_confirm_box_is_vietnamese_and_defaults_to_no(h) -> None:
+    box, yes_btn = h.win._confirm_box("Vẫn xuất?")
+    assert [b.text() for b in box.buttons()] == ["Có", "Không"] and yes_btn.text() == "Có"
+    assert box.defaultButton().text() == box.escapeButton().text() == "Không"
+
+
+def test_long_media_warning_does_not_widen_window(h) -> None:
+    before = h.win.minimumSizeHint().width()
+    h.win._media_label.setText("⚠ " + "Không tìm thấy video gốc, hãy liên kết lại. " * 10)
+    assert h.win.minimumSizeHint().width() <= before
+
+
 def test_time_columns_wide_enough(h) -> None:
     """B1: cột thời gian hiện đủ "HH:MM:SS,mmm", không bị cắt."""
     header = h.win._table.horizontalHeader()
@@ -368,6 +382,7 @@ def test_ui_stays_responsive_and_cancel_keeps_old_cues(h, vn_dir: Path, video: P
     assert w.is_running
     w.cancel_transcription()
     assert not w._cancel_btn.isEnabled()
+    assert w._status_label.text() == "Đang dừng… (có thể mất tới ~10 s với mô hình lớn)"
     wait_until(lambda: not w.is_running)
     timer.stop()
 
@@ -729,3 +744,247 @@ def test_window_remembers_model_per_language(h) -> None:
     assert h.win.model_for_language(None) == "small"
     h.settings.setValue("last_model/vi", "medium")
     assert h.win.model_for_language("vi") == "medium" and h.win.model_for_language("en") == "small"
+
+
+# ---------------------------------------------------------------- kiểm tra phụ đề (Vòng 3, B2)
+
+
+def test_issue_column_colors_by_severity(qapp) -> None:
+    from app.domain.models import Severity, ValidationIssue
+    from app.ui.models.cue_table_model import (
+        CRITICAL_BACKGROUND, CRITICAL_FOREGROUND, CRITICAL_MARK, WARNING_FOREGROUND)  # fmt: skip
+
+    model = CueTableModel()
+    model.set_cues([Cue(1, 0, 2000, "a"), Cue(2, 3000, 5000, "b"), Cue(3, 6000, 8000, "c")])
+    model.set_issues({1: [ValidationIssue(1, "OVERLAP", Severity.CRITICAL, "Kết thúc sau khi dòng 2 bắt đầu 5 ms."),
+                          ValidationIssue(1, "CPS_TOO_HIGH", Severity.WARNING, "20,0 ký tự/giây")],
+                      2: [ValidationIssue(2, "TOO_SHORT", Severity.WARNING, "ngắn")]})  # fmt: skip
+    cell = lambda r, role=Qt.ItemDataRole.DisplayRole: model.data(model.index(r, COL_REVIEW), role)  # noqa: E731
+    assert (cell(0), cell(1), cell(2)) == (CRITICAL_MARK, REVIEW_MARK, "")
+    assert cell(0, Qt.ItemDataRole.BackgroundRole).color() == CRITICAL_BACKGROUND
+    tip = cell(0, Qt.ItemDataRole.ToolTipRole)
+    assert "Chồng lấn" in tip and "dòng 2" in tip and "CPS" in tip
+    assert _contrast(CRITICAL_BACKGROUND, CRITICAL_FOREGROUND) >= 4.5
+    assert _contrast(WARNING_BACKGROUND, WARNING_FOREGROUND) >= 7.0
+
+
+def _make_overlap(w) -> None:
+    first, second = w.cue_model.cue_at(0), w.cue_model.cue_at(1)
+    assert w.editor.set_timing(first, first.start_ms, second.start_ms + 300)
+
+
+def test_validation_runs_after_edit_with_debounce(edited) -> None:
+    w = edited.win
+    wait_until(lambda: not w._validate_timer.isActive())
+    assert all(i.severity.value == "warning" for i in w.issues)  # FakeAsr: chỉ cảnh báo (CPS cao)
+    _make_overlap(w)
+    assert w._validate_timer.isActive()  # chưa kiểm tra ngay → gom các thay đổi liên tiếp
+    wait_until(lambda: any(i.code == "OVERLAP" for i in w.issues))
+    assert w.cue_model.data(w.cue_model.index(0, COL_REVIEW)) == "✖"
+    assert "1 lỗi nghiêm trọng" in w._summary_label.text()
+    assert w.validation_panel.table.rowCount() == len(w.issues)
+
+
+def test_export_blocked_by_critical_and_asks_on_warnings(edited, tmp_path: Path) -> None:
+    w, h = edited.win, edited
+    w.revalidate_now()
+    h.confirm_answer = False
+    assert w.export("srt", tmp_path / "a.srt") is None and not (tmp_path / "a.srt").exists()  # cảnh báo → hỏi → Không
+    h.confirm_answer = True
+    assert w.export("srt", tmp_path / "b.srt") == tmp_path / "b.srt"  # → Có
+    _make_overlap(w)
+    errors_before = len(h.errors)
+    assert w.export("srt", tmp_path / "c.srt") is None and not (tmp_path / "c.srt").exists()
+    assert len(h.errors) == errors_before + 1 and "nghiêm trọng" in h.errors[-1] and "Chồng lấn" in h.errors[-1]
+    assert not w._validation_dock.isHidden()  # mở bảng lỗi
+    assert w.current_cue().id == w.cue_model.cue_at(0).id  # nhảy tới lỗi
+    assert w.export("srt", tmp_path / "d.srt", check=False) is not None  # bản dự phòng (nhận dạng lại) vẫn xuất
+
+
+def test_f8_jumps_between_issue_rows(edited) -> None:
+    w = edited.win
+    _make_overlap(w)
+    w.revalidate_now()
+    rows = sorted({w.cue_model.row_of_id(i.cue_id) for i in w.issues})
+    w._table.selectRow(rows[0])
+    assert w.go_to_issue(True) and w._table.currentIndex().row() == rows[1 % len(rows)]
+    assert w.go_to_issue(False) and w._table.currentIndex().row() == rows[0]
+
+
+def test_fix_overlaps_and_extend_are_undoable(edited) -> None:
+    w = edited.win
+    _make_overlap(w)
+    w.revalidate_now()
+    assert any(i.code == "OVERLAP" for i in w.issues)
+    before = [(c.id, c.end_ms) for c in _db(w)]
+    assert w.fix_overlaps()
+    assert not any(i.code == "OVERLAP" for i in w.revalidate_now())
+    w.undo()
+    assert any(i.code == "OVERLAP" for i in w.revalidate_now())
+    w.redo()
+    w.revalidate_now()
+    cps_before = sum(i.code == "CPS_TOO_HIGH" for i in w.issues)
+    assert cps_before > 0
+    assert w.extend_all()
+    assert sum(i.code == "CPS_TOO_HIGH" for i in w.revalidate_now()) < cps_before
+    assert "Nới thời gian" in w.editor.stack.undoText()
+    w.undo()
+    assert sum(i.code == "CPS_TOO_HIGH" for i in w.revalidate_now()) == cps_before
+    assert [(c.id, c.end_ms) for c in _db(w)] != before  # vẫn giữ bước "Sửa chồng lấn"
+
+
+def test_issue_panel_click_selects_row(edited) -> None:
+    w = edited.win
+    w.revalidate_now()
+    last = len(w.issues) - 1
+    w.validation_panel.table.cellClicked.emit(last, 0)
+    assert w.current_cue().id == w.issues[last].cue_id
+
+
+# ---------------------------------------------------------------- liên kết lại video (Vòng 3, C1)
+
+
+@pytest.fixture
+def moved(h, vn_dir: Path, video: Path):
+    """Dự án đã có phụ đề; đóng lại, rồi chuyển video sang thư mục khác."""
+    w = h.win
+    folder = vn_dir / "Liên kết"
+    w.create_project(folder, "Liên kết", video)
+    assert w.start_transcription("small", None)
+    wait_until(lambda: not w.is_running)
+    new_place = vn_dir / "chỗ mới" / "video đã chuyển.mp4"
+    new_place.parent.mkdir()
+    video.rename(new_place)
+    h.answers, h.picks = [], []
+    w._ask_missing_media = lambda message: (h.asked.append(message), h.answers.pop(0))[1]  # type: ignore[method-assign]
+    w._pick_video = lambda start: h.picks.pop(0)  # type: ignore[method-assign]
+    h.asked = []
+    h.folder, h.new_place = folder, new_place
+    return h
+
+
+def test_open_project_with_moved_video_relinks(moved) -> None:
+    h, w = moved, moved.win
+    h.answers, h.picks = [True], [h.new_place]
+    assert w.open_project(h.folder)
+    assert "Không tìm thấy video gốc" in h.asked[0]
+    assert not w.media_offline and w.context.repo.get_media().path == h.new_place.resolve()
+    assert w._transcribe_btn.isEnabled()
+    # mở lại lần nữa: đã lưu đường dẫn mới → không hỏi
+    h.asked.clear()
+    assert w.open_project(h.folder) and h.asked == []
+
+
+def test_open_without_video_disables_player_and_transcription(moved) -> None:
+    h, w = moved, moved.win
+    h.answers = [False]
+    assert w.open_project(h.folder)
+    assert w.media_offline and w.cue_model.rowCount() == 4  # phụ đề vẫn xem/sửa được
+    assert not w._transcribe_btn.isEnabled() and not w.start_transcription("small", None)
+    assert not w.cue_editor.insert_btn.isEnabled() and not w.insert_at_playhead()
+    assert w._act_relink.isEnabled() and "không có video" in w._media_label.text()
+    w._table.selectRow(0)
+    assert w.commit_text("sửa khi không có video")  # sửa chữ vẫn được
+    assert w.relink_video(h.new_place) and not w.media_offline and w._transcribe_btn.isEnabled()
+
+
+def test_wrong_video_reports_reason_and_asks_again(moved, vn_dir: Path) -> None:
+    h, w = moved, moved.win
+    other = vn_dir / "video khác.mp4"
+    other.write_bytes(b"\x02" * 100)
+    h.answers, h.picks = [True, True, False], [other, None]
+    h.probe.duration_ms = 90_000  # thời lượng khác video gốc (60 s)
+    assert w.open_project(h.folder)
+    assert len(h.asked) == 3 and w.media_offline  # sai → hỏi lại; bỏ chọn → hỏi lại; rồi mở không có video
+    assert any("lệch" in e for e in h.errors)
+    assert w.context.repo.get_media().path != other.resolve()
+
+
+def test_changed_video_same_path_relinks_and_clears_cache(moved) -> None:
+    h, w = moved, moved.win
+    h.new_place.rename(h.new_place.with_name("tmp.mp4"))  # đưa về chỗ cũ nhưng nội dung khác kích thước
+    original = h.folder.parent / "video thử.mp4"
+    original.write_bytes(b"\x00" * 4096)
+    (h.folder / "cache" / "audio.wav").write_bytes(b"\x00" * 100)
+    h.answers, h.picks = [True], [original]
+    assert w.open_project(h.folder)
+    assert "đã thay đổi" in h.asked[0]
+    assert not w.media_offline and not (h.folder / "cache" / "audio.wav").exists()
+
+
+# ---------------------------------------------------------------- tải mô hình lần đầu (Vòng 3, E1)
+
+
+def test_ensure_model_downloaded_skips_prompt(h) -> None:
+    h.confirm_answer = False
+    assert h.win.ensure_model("small")  # FakeAsr: small đã có → không hỏi, không tải
+    assert h.engine.downloaded == []
+
+
+def test_ensure_model_asks_then_downloads_with_progress(h) -> None:
+    h.confirm_answer = False
+    assert not h.win.ensure_model("medium") and h.engine.downloaded == []
+    h.confirm_answer = True
+    assert h.win.ensure_model("medium") and h.engine.downloaded == ["medium"]
+    assert "Đã tải mô hình medium" in h.win._status_label.text()
+
+
+def test_download_failure_shows_vietnamese_error(h) -> None:
+    h.engine.download_error = AppError("Không tải được mô hình 'medium'. Lần đầu dùng một mô hình cần kết nối Internet.")
+    assert not h.win.download_model("medium")
+    assert h.errors and "Internet" in h.errors[-1]
+
+
+def test_download_can_be_cancelled(h) -> None:
+    h.engine.download_delay = 0.05
+    QTimer.singleShot(60, lambda: h.win._download_dialog.canceled.emit())  # như bấm nút Hủy
+    assert not h.win.download_model("medium")
+    assert h.engine.downloaded == [] and "hủy" in h.win._status_label.text()
+
+
+def test_download_progress_updates_dialog_in_gui_thread(h, monkeypatch) -> None:
+    """TC-05 (Vòng 3): cập nhật QProgressDialog từ luồng tải làm bản .exe sập — mọi cập nhật phải ở luồng giao diện."""
+    import threading
+
+    from app.ui import main_window
+
+    seen: list[int] = []
+
+    class Recording(main_window.QProgressDialog):
+        def setLabelText(self, text: str) -> None:  # noqa: N802
+            seen.append(threading.get_ident())
+            super().setLabelText(text)
+
+    monkeypatch.setattr(main_window, "QProgressDialog", Recording)
+    assert h.win.download_model("medium")
+    assert seen and set(seen) == {threading.get_ident()}
+
+
+def test_ctrl_z_in_text_box_undoes_app_command_unless_typing(edited) -> None:
+    """TC-10 (Vòng 3): tách xong con trỏ còn trong ô chữ → Ctrl+Z phải hoàn tác lệnh tách, không bị ô chữ nuốt mất.
+    Đang gõ dở thì Ctrl+Z vẫn chỉ hoàn tác chữ trong ô."""
+    from PySide6.QtTest import QTest
+
+    w = edited.win
+    w.show()
+    w.activateWindow()
+    QApplication.processEvents()
+    ed = w.cue_editor.text
+    n = len(_db(w))
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    ed.setFocus()
+    cursor = ed.textCursor()
+    cursor.setPosition(ed.toPlainText().index("từ02"))
+    ed.setTextCursor(cursor)
+    QTest.keyClick(ed, Qt.Key.Key_T, ctrl)
+    assert len(_db(w)) == n + 1
+    ed.setFocus()
+    QTest.keyClick(ed, Qt.Key.Key_Z, ctrl)
+    assert len(_db(w)) == n
+    ed.setFocus()
+    QTest.keyClick(ed, Qt.Key.Key_Y, ctrl)
+    assert len(_db(w)) == n + 1
+    before = ed.toPlainText()
+    QTest.keyClicks(ed, "abc")
+    QTest.keyClick(ed, Qt.Key.Key_Z, ctrl)
+    assert ed.toPlainText() == before and len(_db(w)) == n + 1  # chỉ bỏ chữ vừa gõ

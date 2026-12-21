@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
@@ -15,6 +16,28 @@ logger = logging.getLogger(__name__)
 
 NO_AUDIO_MSG = "Video này không có âm thanh nên không thể tạo phụ đề."
 _WAV_HEADER_BYTES = 44
+RELINK_TOLERANCE_MS = 100  # video chọn lại phải lệch thời lượng ≤ 100 ms so với video gốc (Vòng 3, C1)
+
+
+class MediaStatus(StrEnum):
+    NONE = "none"  # dự án cũ chưa có video
+    OK = "ok"
+    MISSING = "missing"  # không còn ở đường dẫn cũ
+    CHANGED = "changed"  # còn đó nhưng khác file_size/mtime
+
+
+def relink_problem(original: MediaFile, candidate: MediaFile, tolerance_ms: int = RELINK_TOLERANCE_MS) -> str | None:
+    """Lý do (tiếng Việt) khiến ``candidate`` không thể thay cho video gốc; ``None`` = khớp."""
+    if not candidate.has_audio:
+        return NO_AUDIO_MSG
+    diff = abs(candidate.duration_ms - original.duration_ms)
+    if diff > tolerance_ms:
+        def sec(ms: int) -> str:
+            return f"{ms / 1000:.2f}".replace(".", ",") + " s"
+
+        return (f"Video đã chọn dài {sec(candidate.duration_ms)}, video gốc dài {sec(original.duration_ms)} "
+                f"(lệch {sec(diff)}, cho phép tối đa {tolerance_ms} ms). Có thể đây không phải cùng một video.")  # fmt: skip
+    return None
 
 
 class IProbe(Protocol):
@@ -72,7 +95,6 @@ class MediaService:
         try:
             stat = media.path.stat()
         except OSError as exc:
-            # Liên kết lại video bị di chuyển: Vòng 3.
             raise AppError(f"Không tìm thấy video gốc: {media.path}. Video có thể đã bị di chuyển hoặc xóa.",
                            detail=repr(exc)) from exc  # fmt: skip
         if stat.st_size != media.file_size or stat.st_mtime_ns // 1_000_000 != media.mtime:
@@ -80,6 +102,44 @@ class MediaService:
                            detail=f"size {media.file_size}->{stat.st_size}, mtime {media.mtime}->"
                                   f"{stat.st_mtime_ns // 1_000_000}")  # fmt: skip
         return media
+
+    def media_status(self, ctx: ProjectContext) -> MediaStatus:
+        media = ctx.repo.get_media()
+        if media is None:
+            return MediaStatus.NONE
+        try:
+            stat = media.path.stat()
+        except OSError:
+            return MediaStatus.MISSING
+        if not media.path.is_file():
+            return MediaStatus.MISSING
+        if stat.st_size != media.file_size or stat.st_mtime_ns // 1_000_000 != media.mtime:
+            return MediaStatus.CHANGED
+        return MediaStatus.OK
+
+    def relink_media(self, ctx: ProjectContext, path: Path) -> MediaFile:
+        """Liên kết lại video đã di chuyển/đổi tên (FR-03). Phải có âm thanh và lệch thời lượng ≤ 100 ms.
+
+        Khớp → cập nhật path/file_size/mtime trong MỘT giao dịch; tệp khác kích thước → xóa cache ``audio.wav`` (tách lại
+        ở lần nhận dạng sau). Không khớp → AppError nêu lý do, dự án giữ nguyên.
+        """
+        original = ctx.repo.get_media()
+        if original is None:
+            raise AppError("Dự án chưa có video để liên kết lại.", detail="media_file trống")
+        path = Path(path)
+        if not path.is_file():
+            raise AppError(f"Không tìm thấy tệp video: {path}", detail="không phải tệp")
+        candidate = self._probe.probe(path)
+        problem = relink_problem(original, candidate)
+        if problem:
+            raise AppError(problem, detail=f"relink {original.path} -> {candidate.path}: "
+                                           f"{original.duration_ms} vs {candidate.duration_ms} ms")  # fmt: skip
+        if candidate.file_size != original.file_size and ctx.audio_path.exists():
+            ctx.audio_path.unlink()  # trước khi ghi CSDL: nếu ghi lỗi thì chỉ mất cache (tự tách lại), không sai lệch
+            logger.info("Video liên kết lại khác kích thước → xóa cache âm thanh")
+        ctx.repo.relink_media(candidate.path, candidate.file_size, candidate.mtime, self._clock())
+        logger.info("Đã liên kết lại video %s → %s", original.path, candidate.path)
+        return ctx.repo.get_media() or candidate
 
     def has_cached_audio(self, ctx: ProjectContext) -> bool:
         p = ctx.audio_path

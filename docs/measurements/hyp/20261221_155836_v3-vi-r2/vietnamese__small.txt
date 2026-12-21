@@ -1,0 +1,31 @@
+# vietnamese | small | WER 15.4% | CER 6.5% | RTF 0.298
+
+## Nhận dạng
+Tự cố giải ra khi hiệp 3 chỉ còn 9 giây, Hamada quật Sekihara xuống sàn, kiến phần sau đầu đối thủ đập mạnh rung thảm. Hamada tùng thêm 8 đoàn, lúc Sekihara nằm sàn, trước khi trọng cài Akira Shibata can thiệp. Theo bên bảng của Rijin, Hamada thắng đốc ao kỹ thuật ở phút thứ 4 giây 56 hiệp 3 khi trận đấu chỉ còn 4 giây. Sekihara được đưa khỏi vô đài bằng cáng và chuyển đến một trung tâm cấp cứu ở tỉnh Chiba. Theo Rijin, ánh mất ý thức do tụi máu giới màng cứng cấp tính và được phẫu thuật khẳng cấp. Tình trạng đột ngột sống đi vào sáng hôm sau, bộ các bác sĩ phải mổ đần 2, Sekihara không hồi tỉnh.
+
+## Tham chiếu
+Sự cố xảy ra khi hiệp 3 chỉ còn 9 giây. Hamada quật Sekihara xuống sàn, khiến phần sau đầu đối thủ đập mạnh xuống thảm. Hamada tung thêm 8 đòn lúc Sekihara nằm sàn, trước khi trọng tài Akira Shibata can thiệp. Theo biên bản của Rizin, Hamada thắng nốc ao kỹ thuật ở phút thứ 4 giây 56 hiệp 3, khi trận đấu chỉ còn 4 giây.
+
+Sekihara được đưa khỏi võ đài bằng cáng và chuyển đến một trung tâm cấp cứu ở tỉnh Chiba. Theo Rizin, anh mất ý thức do tụ máu dưới màng cứng cấp tính và được phẫu thuật khẩn cấp. Tình trạng đột ngột xấu đi vào sáng hôm sau, buộc các bác sĩ phải mổ lần 2. Sekihara không hồi tỉnh.
+
+## Từ sai (S thay thế, D thiếu, I thừa)
+  S  sự → tự
+  S  xảy → giải
+  S  khiến → kiến
+  S  xuống → rung
+  S  tung → tùng
+  S  đòn → đoàn
+  S  tài → cài
+  S  biên → bên
+  S  bản → bảng
+  S  rizin → rijin
+  S  nốc → đốc
+  S  võ → vô
+  S  rizin → rijin
+  S  anh → ánh
+  S  tụ → tụi
+  S  dưới → giới
+  S  khẩn → khẳng
+  S  xấu → sống
+  S  buộc → bộ
+  S  lần → đần

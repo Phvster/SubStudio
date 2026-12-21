@@ -8,8 +8,8 @@ Chỉ hiển thị và phát yêu cầu (Signal); MainWindow thực hiện qua `
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -135,7 +135,18 @@ class CueEditorPanel(QWidget):
             QShortcut(QKeySequence(keys), self, activated=self.commit_text,
                       context=Qt.ShortcutContext.WidgetWithChildrenShortcut)  # fmt: skip
         self.text.textChanged.connect(self._on_text_changed)
+        self.text.installEventFilter(self)  # Ctrl+Z / Ctrl+Y khi không gõ dở → hoàn tác của ứng dụng
         self.set_cue(None)
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 (tên của Qt)
+        """Ô chữ luôn giành phím hoàn tác/làm lại cho lịch sử gõ của riêng nó. Không có chữ gõ dở thì lịch sử đó trống
+        → phím "không có tác dụng" (vd. ngay sau khi tách dòng). Khi ấy nhường phím cho menu Chỉnh sửa."""
+        if obj is self.text and event.type() == QEvent.Type.ShortcutOverride and not self.is_dirty:
+            assert isinstance(event, QKeyEvent)
+            if event.matches(QKeySequence.StandardKey.Undo) or event.matches(QKeySequence.StandardKey.Redo):
+                event.ignore()
+                return True
+        return super().eventFilter(obj, event)
 
     # ------------------------------------------------------------ dữ liệu
 

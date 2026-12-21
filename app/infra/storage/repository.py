@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Protocol
 
 from app.domain.models import Cue, MediaFile, Project, RunStatus, Segment, TranscriptionRun, Word
@@ -23,6 +24,10 @@ class IProjectRepository(Protocol):
 
     def set_media(self, media: MediaFile) -> None:
         """Gắn video cho dự án. Dự án đã có video → AppError (không cho thay video)."""
+        ...
+
+    def relink_media(self, path: Path, file_size: int, mtime: int, now_ms: int) -> None:
+        """Liên kết lại video đã di chuyển/đổi tên (Vòng 3, C1): đổi path/file_size/mtime + updated_at, MỘT giao dịch."""
         ...
 
     def get_vocabulary(self) -> list[str]:

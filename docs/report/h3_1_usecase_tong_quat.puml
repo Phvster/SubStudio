@@ -1,0 +1,33 @@
+@startuml h3_1_usecase_tong_quat
+title Biểu đồ ca sử dụng tổng quát
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+left to right direction
+actor "Người dùng" as U
+rectangle "SubStudio" {
+  usecase "UC01 Quản lý dự án" as UC01
+  usecase "UC02 Nhập video" as UC02
+  usecase "UC03 Tạo phụ đề tự động" as UC03
+  usecase "UC04 Xem trước video\nkèm phụ đề" as UC04
+  usecase "UC05 Biên tập nội dung" as UC05
+  usecase "UC06 Điều chỉnh thời gian" as UC06
+  usecase "UC07 Kiểm tra lỗi phụ đề" as UC07
+  usecase "UC08 Xuất phụ đề" as UC08
+  usecase "UC09 Hoàn tác / làm lại" as UC09
+  usecase "UC10 Cấu hình ứng dụng" as UC10
+  usecase "UC11 Quản lý từ điển dự án" as UC11
+}
+U --> UC01
+U --> UC02
+U --> UC03
+U --> UC04
+U --> UC05
+U --> UC06
+U --> UC07
+U --> UC08
+U --> UC09
+U --> UC10
+U --> UC11
+UC08 ..> UC07 : <<include>>
+@enduml

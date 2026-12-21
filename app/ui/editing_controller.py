@@ -13,7 +13,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QUndoStack
 
 from app.domain.errors import AppError
-from app.domain.models import Cue
+from app.domain.models import Cue, SegmentationRules
 from app.services.editing_service import Action, CueChange, EditingService
 from app.services.project_service import ProjectContext
 from app.ui.commands import (
@@ -21,6 +21,8 @@ from app.ui.commands import (
     CueCommand,
     DeleteCueCommand,
     EditTextCommand,
+    ExtendTimingCommand,
+    FixOverlapsCommand,
     InsertCueCommand,
     MarkReviewedCommand,
     MergeCuesCommand,
@@ -83,6 +85,14 @@ class EditController(QObject):
 
     def mark_reviewed(self, cue: Cue) -> bool:
         return self._run(lambda svc, ctx: svc.plan_mark_reviewed(cue), MarkReviewedCommand)
+
+    def extend_for_cps(self, cues: Sequence[Cue], rules: SegmentationRules, target_ids: set[int] | None,
+                       media_end_ms: int | None) -> bool:  # fmt: skip
+        return self._run(lambda svc, ctx: svc.plan_extend_for_cps(cues, rules, target_ids, media_end_ms),
+                         ExtendTimingCommand)  # fmt: skip
+
+    def fix_overlaps(self, cues: Sequence[Cue], rules: SegmentationRules) -> bool:
+        return self._run(lambda svc, ctx: svc.plan_fix_overlaps(cues, rules), FixOverlapsCommand)
 
     # ------------------------------------------------------------ nội bộ
 

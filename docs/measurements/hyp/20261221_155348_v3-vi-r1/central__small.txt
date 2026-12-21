@@ -1,0 +1,82 @@
+# central | small | WER 42.2% | CER 22.4% | RTF 0.258
+
+## Nhận dạng
+Trong thể dưỡi hiện nay, nơi thông bạo liên tục vang lên và lịch tinh đợp lập đầy tương phục, khả nắng giữa sự tập trung sau tờ thanh một kỷ nắng hiểm hói, nhưng vua cung giả đi khi đọc một cửa sạch, dài một bay toàn khỏ hay là nghe toàn bên câu chuyện của ai đó, nảm vô không chi tiệm nhân thông tin, mà còn xây dừng các liên kết bên vương, giữa kiến thức củ và thành hiểm mở, ngược lại, việc chuyển đổi liên tục giữa các tác vô kiện, chúng ta tiêu tổn một, tiêu tổn nhiều nắng lớn hơn, nhưng lai tạo ra ít thanh quả thức chất, một phút tình lang để đặt điện thoại sáng trễ đồ im lang, thở xấu, phát tròn ra một việc quan trọng nhất để hoàn thành có thể không làm thấy đổi cả thể dưỡi ngay đập tức, nhưng đủ để đặt lại cho phát cảm giác, làm chủ thời gian và sự lợi răng trong suy nghĩ.
+
+## Tham chiếu
+Trong thế giới hiện đại, nơi thông báo liên tục vang lên và lịch trình được lấp đầy từng phút, khả năng giữ sự tập trung sâu trở thành một kỹ năng hiếm hoi nhưng vô cùng giá trị. Khi đọc một cuốn sách, giải một bài toán khó hay lắng nghe trọn vẹn câu chuyện của ai đó, não bộ không chỉ tiếp nhận thông tin mà còn xây dựng các liên kết bền vững giữa kiến thức cũ và trải nghiệm mới. Ngược lại, việc chuyển đổi liên tục giữa các tác vụ khiến chúng ta tiêu tốn nhiều năng lượng hơn nhưng lại tạo ra ít thành quả thực chất. Một phút tĩnh lặng để đặt điện thoại sang chế độ im lặng, hít thở sâu và chọn ra đúng một việc quan trọng nhất để hoàn thành có thể không làm thay đổi cả thế giới ngay lập tức, nhưng đủ để trả lại cho bạn cảm giác làm chủ thời gian và sự rõ ràng trong suy nghĩ.
+
+## Từ sai (S thay thế, D thiếu, I thừa)
+  S  thế → thể
+  S  giới → dưỡi
+  S  đại → nay
+  S  báo → bạo
+  S  trình → tinh
+  S  được → đợp
+  S  lấp → lập
+  S  từng → tương
+  S  phút → phục
+  S  năng → nắng
+  S  giữ → giữa
+  S  sâu → sau
+  S  trở → tờ
+  S  thành → thanh
+  S  kỹ → kỷ
+  S  năng → nắng
+  S  hiếm → hiểm
+  S  hoi → hói
+  S  vô → vua
+  S  cùng → cung
+  S  giá → giả
+  S  trị → đi
+  S  cuốn → cửa
+  S  sách → sạch
+  S  giải → dài
+  S  bài → bay
+  S  toán → toàn
+  S  khó → khỏ
+  S  lắng → là
+  S  trọn → toàn
+  S  vẹn → bên
+  S  não → nảm
+  S  bộ → vô
+  S  chỉ → chi
+  S  tiếp → tiệm
+  S  nhận → nhân
+  S  dựng → dừng
+  S  bền → bên
+  S  vững → vương
+  S  cũ → củ
+  S  trải → thành
+  S  nghiệm → hiểm
+  S  mới → mở
+  S  vụ → vô
+  S  khiến → kiện
+  I  ∅ → tiêu
+  I  ∅ → tổn
+  I  ∅ → một
+  S  tốn → tổn
+  S  năng → nắng
+  S  lượng → lớn
+  S  lại → lai
+  S  thành → thanh
+  S  thực → thức
+  S  tĩnh → tình
+  S  lặng → lang
+  S  sang → sáng
+  S  chế → trễ
+  S  độ → đồ
+  D  lặng → ∅
+  S  hít → lang
+  S  sâu → xấu
+  S  và → phát
+  S  chọn → tròn
+  D  đúng → ∅
+  S  thay → thấy
+  S  thế → thể
+  S  giới → dưỡi
+  S  lập → đập
+  S  trả → đặt
+  S  bạn → phát
+  S  rõ → lợi
+  S  ràng → răng

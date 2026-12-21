@@ -1,0 +1,37 @@
+@startuml h3_6_hoat_dong_tao_phu_de
+title Biểu đồ hoạt động: Tạo phụ đề tự động
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+start
+if (Mô hình đã có trên máy?) then (chưa)
+  if (Đồng ý tải và tải thành công?) then (không)
+    :Dừng hoặc báo lỗi tải;
+    stop
+  else (có)
+  endif
+else (có)
+endif
+:Ghi lần chạy ""running"";
+partition "Thực hiện trong luồng nền" {
+  :Trích âm thanh 16 kHz mono (hoặc dùng cache);
+  :Nạp mô hình;
+  repeat
+    :Nhận dạng một đoạn, báo tiến trình;
+    note right: Cờ hủy được kiểm tra sau mỗi đoạn
+  repeat while (Còn đoạn và chưa bấm Hủy?) is (có) not (không)
+}
+if (Người dùng đã hủy?) then (có)
+  :Ghi ""cancelled"", giữ nguyên phụ đề cũ;
+  stop
+elseif (Có lỗi?) then (có)
+  :Ghi ""failed"", giữ nguyên phụ đề cũ;
+  :Báo lỗi tiếng Việt;
+  stop
+else (không)
+endif
+:Phân đoạn thành các dòng phụ đề;
+:Lưu đoạn, từ, phụ đề và ""done""\ntrong một giao dịch;
+:Hiện bảng phụ đề;
+stop
+@enduml

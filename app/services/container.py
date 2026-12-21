@@ -9,6 +9,7 @@ from app.services.export_service import ExportService
 from app.services.media_service import MediaService
 from app.services.project_service import ProjectService
 from app.services.transcription_service import TranscriptionService
+from app.services.validation import ValidationService
 
 
 @dataclass(frozen=True)
@@ -18,3 +19,4 @@ class Services:
     transcription: TranscriptionService
     export: ExportService
     editing: EditingService = field(default_factory=EditingService)
+    validation: ValidationService = field(default_factory=ValidationService)

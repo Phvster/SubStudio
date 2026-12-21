@@ -1,0 +1,33 @@
+@startuml h4_3_trien_khai
+title Biểu đồ triển khai
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+node "Máy người dùng (Windows 10/11, chỉ CPU)" {
+  folder "Thư mục SubStudio" {
+    artifact "SubStudio.exe" as EXE
+    artifact "_internal" as INT
+    folder "ffmpeg" {
+      artifact "ffmpeg.exe, ffprobe.exe" as FF
+    }
+    folder "models" {
+      artifact "Mô hình Whisper (int8)" as M
+    }
+  }
+  folder "Thư mục dự án" {
+    database "project.db" as DB
+    artifact "cache/audio.wav" as WAV
+    artifact "exports/*.srt, *.vtt" as OUT
+  }
+  artifact "Tệp video gốc" as V
+}
+cloud "Hugging Face" as HF
+EXE --> INT
+EXE --> FF : gọi tiến trình
+EXE --> M : nạp
+EXE --> DB : đọc, ghi
+EXE --> WAV
+EXE --> OUT
+EXE --> V : chỉ đọc
+M <.. HF : HTTPS, chỉ khi tải mô hình lần đầu
+@enduml
