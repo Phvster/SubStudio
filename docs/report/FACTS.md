@@ -123,6 +123,7 @@ CSV nằm ở `docs/measurements/`, ảnh ở `docs/screenshots/`.
 | Ca kiểm thử trên .exe | 24 ca: 23 Đạt, 1 Đạt có hạn chế (TC-07) | `docs/TEST_CASES.md` |
 
 - **Thời gian làm phụ đề: chưa đo so sánh với làm thủ công.**
+- Clip `vietnamese` với turbo: 7,7% ở Vòng 2, 6,9% ở Vòng 3, vì bản chép chuẩn đổi "knock-out" thành "nốc ao". Không so chéo hai bộ số.
 - Lỗi còn lại: L10, Ctrl+Z không tác dụng khi con trỏ ở ô giờ (`docs/TEST_CASES.md`).
 - Ca kiểm thử chạy tự động trên `SubStudio.exe` thật, không phải người bấm tay.
 - Tập thử 4 clip chỉ có 2 nội dung, đều là giọng đọc; clip ồn được trộn từ clip giọng Bắc. Chưa có hội thoại hay giọng miền Nam.

@@ -332,3 +332,9 @@
   vì `java` trong PATH là Java 8, không chạy được). Lệnh, chạy trong `docs/report/`: `java -jar ..\..\tools\plantuml.jar -charset UTF-8 -tpng *.puml`.
 - Sửa nội dung: h3_6 vẽ lại theo hai luồng (phân đoạn và lưu cũng chạy ở luồng nền); h4_13 đánh dấu đúng cột NOT NULL
   (`params_json`, `started_at`). Bố trí lại các hình rộng để vừa khổ A4 dọc.
+
+## 2026-12-21 — Bàn giao Vòng 3 cho người viết báo cáo (chỉ tài liệu)
+
+- Viết `docs/BAO_CAO_VONG3.md`: danh mục tài liệu và hình, những điều báo cáo phải viết đúng, việc cần từ người lập kế hoạch.
+- Người dùng quyết định không sửa L10 → ghi vào hạn chế, giữ tag `v1.0`.
+- Làm rõ WER clip `vietnamese` (turbo 7,7% → 6,9%): do bản chép đổi "knock-out" thành "nốc ao" theo QUY_UOC_CHEP, không do mô hình.
