@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.ui.formatting import format_clock
+from app.ui.widgets.waveform_view import WaveformView
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +153,10 @@ class VideoPanel(QWidget):
         controls.addWidget(self._time)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        self.waveform = WaveformView()  # v1.1, B1: dải dạng sóng dưới video (vẫn thuộc vùng ① của Hình 4.14)
+        self.waveform.seekRequested.connect(self.seek)
         layout.addWidget(self._view, 1)
+        layout.addWidget(self.waveform)
         layout.addLayout(controls)
 
         self._view.resized.connect(self._fit)
@@ -241,6 +245,7 @@ class VideoPanel(QWidget):
             return
         self._last_frame_ms = start_ms
         self._time.setText(self._time_text(start_ms, self.player.duration()))
+        self.waveform.set_position(start_ms)
         # Khung hình hiện trong [start, end). Tra cue theo mốc CUỐI của khung (end − 1 ms): cue bắt đầu ở giữa khung
         # thì hiện ngay trên khung đó. Tra theo start sẽ lỡ đúng khung khi tua tới start_ms của cue (khung chứa mốc đó
         # có start < start_ms) → màn hình không có phụ đề dù đang đứng ở đầu dòng.
@@ -252,9 +257,11 @@ class VideoPanel(QWidget):
         self._time.setText(self._time_text(self.position_ms, self.player.duration()))
         if not self.player.hasVideo():  # tệp chỉ có âm thanh: không có khung hình → dùng vị trí
             self.frameTimeChanged.emit(ms)
+            self.waveform.set_position(ms)
 
     def _on_duration(self, ms: int) -> None:
         self._slider.setRange(0, max(0, ms))
+        self.waveform.set_duration(ms)
         self._time.setText(self._time_text(self.position_ms, ms))
 
     def _on_media_status(self, status: QMediaPlayer.MediaStatus) -> None:

@@ -405,3 +405,13 @@
 - Vòng chạy ffmpeg (tiến trình, hủy, dọn `.part`) tách thành `_run` dùng chung với tách âm thanh. Chạy nền bằng
   `VideoExportWorker` (dùng chung chỗ "một tác vụ nền" với nhận dạng → khóa sửa/xuất khi đang chạy, nút Hủy cũ).
 - Chặn khi còn lỗi nghiêm trọng như xuất SRT. Thử nhanh 3 s clip mẫu: chữ tiếng Việt hiện đúng. Phím: Ctrl+Alt+E. 602 test xanh.
+
+## 2026-12-22 — v1.1 B1: Dải dạng sóng âm thanh dưới video
+- A1–A6 xong ngày 22/12 (trước mốc 25/12) nên làm B1. `read_peaks` đọc `cache/audio.wav` theo khối 30 s, đỉnh mỗi 10 ms
+  (1 giờ ≈ 360 000 số float32 ≈ 1,4 MB); `WaveformService` tách âm thanh nếu chưa có cache. Chạy ở luồng nền riêng
+  (`WaveformWorker`) — không khóa sửa phụ đề; dừng trước khi nhận dạng vì cùng ghi `audio.wav`.
+- `WaveformView` (vẫn trong vùng ① của Hình 4.14): cửa sổ 20 s tự lật theo vị trí phát, lăn chuột 5–120 s; khối = dòng phụ
+  đề; bấm khối chọn dòng, bấm chỗ trống tua; kéo mép → thả chuột mới gửi MỘT `set_timing` (cùng lệnh hoàn tác như `[` `]`),
+  giữ ≥ 100 ms, không quá cuối video; chồng lấn để bảng kiểm tra báo.
+- Lỗi gặp: QThread đã `deleteLater` khi xong nhưng cửa sổ còn giữ tham chiếu → đóng cửa sổ gọi `quit()` trên đối tượng đã
+  hủy (RuntimeError). Sửa: xóa tham chiếu trong slot `finished`. 610 test xanh.

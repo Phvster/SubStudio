@@ -1324,3 +1324,29 @@ def test_video_export_cancel_and_blocked_by_critical(qapp, tmp_path: Path, vn_di
         assert len(renderer.calls) == calls and any("lỗi nghiêm trọng" in e for e in harness.errors)
     finally:
         w.close()
+
+
+# ---------------------------------------------------------------- v1.1 B1: dải dạng sóng
+
+
+def test_waveform_loads_and_drag_edits_timing_undoably(h, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    wv = w.video_panel.waveform
+    wait_until(lambda: wv.has_waveform)  # vẽ lại sau lần tạo phụ đề đầu tiên (FakeExtractor đã ghi WAV)
+    cue = w.cue_model.cue_at(0)
+    assert w.set_timing_from_waveform(cue.id, cue.start_ms, cue.end_ms + 300)
+    assert w.cue_model.cue_at(0).end_ms == cue.end_ms + 300
+    assert w.editor.stack.undoText() == "Sửa thời gian"
+    w.undo()
+    assert w.cue_model.cue_at(0).end_ms == cue.end_ms
+    assert [c.id for c in wv._cues] == [c.id for c in w.cue_model.cues()]
+
+
+def test_waveform_reloaded_when_opening_project(h, tmp_path: Path, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    folder = w.context.folder
+    w.close()
+    w2 = h.window(tmp_path)
+    h.win = w2
+    assert w2.open_project(folder)
+    wait_until(lambda: w2.video_panel.waveform.has_waveform)

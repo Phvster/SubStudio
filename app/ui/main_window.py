@@ -43,6 +43,7 @@ from app.services.media_service import MediaStatus
 from app.services.project_service import DB_NAME, ProjectContext
 from app.services.transcription_service import TranscriptionResult, default_model_for
 from app.services.validation import CODE_LABELS, issues_by_cue, next_issue_row, summarize
+from app.services.waveform_service import WaveformService
 from app.ui.dialogs.new_project_dialog import VIDEO_FILTER, NewProjectDialog
 from app.ui.dialogs.retranscribe_dialog import RetranscribeDialog
 from app.ui.dialogs.settings_dialog import MODEL_LANGUAGES, SettingsDialog, SettingsValues
@@ -70,7 +71,7 @@ from app.ui.widgets.find_bar import FindReplaceBar
 from app.ui.widgets.validation_panel import ValidationPanel
 from app.ui.widgets.video_panel import VideoPanel
 from app.ui.widgets.welcome_panel import WelcomePanel
-from app.ui.workers import DownloadWorker, TranscriptionWorker, VideoExportWorker
+from app.ui.workers import DownloadWorker, TranscriptionWorker, VideoExportWorker, WaveformWorker
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,8 @@ class MainWindow(QMainWindow):
         self._thread: QThread | None = None
         self._worker: TranscriptionWorker | VideoExportWorker | None = None  # một tác vụ nền tại một thời điểm
         self._close_after_worker = False
+        self._wave_thread: QThread | None = None
+        self._wave_worker: WaveformWorker | None = None
 
         self._model = CueTableModel()
         self._video_panel = VideoPanel()
@@ -223,6 +226,9 @@ class MainWindow(QMainWindow):
         self._welcome.openRequested.connect(self.open_project_dialog)
         self._welcome.projectActivated.connect(lambda folder: self.open_project(Path(folder)))
 
+        wv = self._video_panel.waveform
+        wv.cueClicked.connect(self._on_waveform_cue_clicked)
+        wv.timingEdited.connect(self.set_timing_from_waveform)
         # Đồng bộ hai chiều trình phát ↔ bảng.
         self._table.selectionModel().currentRowChanged.connect(self._on_table_row_changed)
         self._playback.currentRowChanged.connect(self._select_row_from_playback)
@@ -596,6 +602,7 @@ class MainWindow(QMainWindow):
         self._model.set_cues(self._ctx.repo.list_cues() if self._ctx else [],
                              self._ctx.project.rules.max_cps if self._ctx else None)
         self._playback.set_cues(self._model.cues())  # cùng thứ tự (start_ms, id) → chỉ số dòng trùng nhau
+        self._video_panel.waveform.set_cues(self._model.cues())
         self._validate_timer.start()  # kiểm tra lại sau khi các thay đổi liên tiếp lắng xuống
 
     # ================================================================ biên tập (C3)
@@ -685,6 +692,7 @@ class MainWindow(QMainWindow):
 
     def _bind_editor(self) -> None:
         cue = self.current_cue()
+        self._video_panel.waveform.set_selected(cue.id if cue is not None else None)
         bound = self._cue_editor.cue
         if bound is not None and cue is not None and bound.id == cue.id:
             if bound != cue:
@@ -884,6 +892,73 @@ class MainWindow(QMainWindow):
         self._set_status(message + (" Ctrl+Z để hoàn tác cả lần thay." if n else ""))
         return n
 
+    # ================================================================ dải dạng sóng (v1.1, B1)
+
+    def _on_waveform_cue_clicked(self, cue_id: int | None) -> None:
+        row = self._model.row_of_id(cue_id)
+        if row is not None and self._table.currentIndex().row() != row:
+            self._table.selectRow(row)  # → lưu chữ đang sửa, đổi khung sửa (tua do dải sóng tự yêu cầu)
+
+    def set_timing_from_waveform(self, cue_id: int | None, start_ms: int, end_ms: int) -> bool:
+        """Kéo mép khối trên dải sóng → cùng lệnh hoàn tác được như ``[`` ``]`` / sửa ô giờ."""
+        row = self._model.row_of_id(cue_id)
+        if not self._editable() or row is None:
+            return False
+        self._commit_pending_text(focus_id=cue_id)
+        cue = self._model.cue_at(self._model.row_of_id(cue_id) or row)
+        return self._editor.set_timing(cue, start_ms, end_ms)
+
+    def load_waveform(self) -> bool:
+        """Tính dạng sóng ở luồng nền (tách âm thanh trước nếu chưa có cache). Không khóa sửa phụ đề."""
+        self.stop_waveform()
+        wv = self._video_panel.waveform
+        media = self._ctx.repo.get_media() if self._ctx else None
+        if self._ctx is None or media is None or self._media_offline:
+            wv.set_waveform(None, "Chưa có dạng sóng (không có video).")
+            return False
+        wv.set_duration(media.duration_ms)
+        wv.set_waveform(None, "Đang vẽ dạng sóng…")
+        thread = QThread(self)
+        worker = WaveformWorker(WaveformService(self._services.media), self._ctx)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.loaded.connect(self._on_waveform_loaded)
+        worker.failed.connect(self._on_waveform_failed)
+        worker.done.connect(thread.quit)
+        thread.finished.connect(self._on_wave_thread_finished)
+        self._wave_thread, self._wave_worker = thread, worker
+        thread.start()
+        return True
+
+    def stop_waveform(self) -> None:
+        thread, worker = self._wave_thread, self._wave_worker
+        self._wave_thread, self._wave_worker = None, None
+        if worker is not None:
+            worker.cancel()
+        if thread is not None:
+            thread.quit()
+            thread.wait()
+            if worker is not None:
+                worker.deleteLater()
+            thread.deleteLater()
+
+    def _on_wave_thread_finished(self) -> None:
+        thread = self.sender()
+        if thread is not self._wave_thread or self._wave_thread is None:
+            return  # đã được stop_waveform() dọn
+        worker = self._wave_worker
+        self._wave_thread, self._wave_worker = None, None
+        if worker is not None:
+            worker.deleteLater()
+        thread.deleteLater()
+
+    def _on_waveform_loaded(self, wave: object) -> None:
+        self._video_panel.waveform.set_waveform(wave)  # type: ignore[arg-type]
+
+    def _on_waveform_failed(self, message: str, detail: str) -> None:
+        logger.warning("Dạng sóng: %s | %s", message, detail)
+        self._video_panel.waveform.set_waveform(None, message)
+
     def _set_status(self, text: str) -> None:
         self._status_label.setText(text)
 
@@ -1074,6 +1149,7 @@ class MainWindow(QMainWindow):
         return True
 
     def _set_context(self, ctx: ProjectContext) -> None:
+        self.stop_waveform()
         if self._ctx is not None:
             self._ctx.close()
         self._ctx = ctx
@@ -1084,6 +1160,7 @@ class MainWindow(QMainWindow):
         self._resolve_media()
         self._refresh()
         self._show_media()
+        self.load_waveform()
 
     # ================================================================ video
 
@@ -1147,6 +1224,7 @@ class MainWindow(QMainWindow):
         self._media_offline = False
         self._refresh()
         self._show_media()
+        self.load_waveform()
         self._set_status(f"Đã liên kết lại video: {path}")
         return True
 
@@ -1415,6 +1493,7 @@ class MainWindow(QMainWindow):
     def start_transcription(self, model_name: str, language: str | None) -> bool:
         if self._ctx is None or self.is_running or self._media_offline:
             return False
+        self.stop_waveform()  # cùng ghi cache/audio.wav → không chạy song song
         thread = QThread(self)
         worker = TranscriptionWorker(self._services.transcription, self._ctx, model_name, language, self.vad_filter)
         worker.moveToThread(thread)
@@ -1462,6 +1541,8 @@ class MainWindow(QMainWindow):
     def _on_succeeded(self, result: TranscriptionResult) -> None:
         self._editor.clear()  # cue đã bị thay toàn bộ → lịch sử hoàn tác cũ không còn áp dụng được
         self._load_cues()
+        if not self._video_panel.waveform.has_waveform:
+            QTimer.singleShot(0, self.load_waveform)  # sau khi luồng nhận dạng kết thúc
         n = len(result.cues)
         review = sum(c.needs_review for c in result.cues)
         media = self._ctx.repo.get_media() if self._ctx else None
@@ -1621,6 +1702,7 @@ class MainWindow(QMainWindow):
                 self._set_status("Đang hủy để thoát…")
             event.ignore()  # chờ worker dừng rồi tự đóng (_on_thread_finished)
             return
+        self.stop_waveform()
         self._video_panel.set_source(None)
         self._settings.setValue("layout/hsplit", self._hsplit.saveState())
         self._settings.setValue("layout/vsplit", self._vsplit.saveState())

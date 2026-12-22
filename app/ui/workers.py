@@ -13,6 +13,7 @@ from app.domain.models import SubtitleStyle
 from app.services.project_service import ProjectContext
 from app.services.transcription_service import TranscriptionService
 from app.services.video_export_service import VideoExportService
+from app.services.waveform_service import WaveformService
 
 logger = logging.getLogger(__name__)
 
@@ -145,5 +146,39 @@ class VideoExportWorker(QObject):
             self.failed.emit("Đã xảy ra lỗi không mong muốn khi xuất video.", repr(exc))
         else:
             self.succeeded.emit(out)
+        finally:
+            self.done.emit()
+
+
+class WaveformWorker(QObject):
+    """Tính dạng sóng ngoài luồng giao diện (v1.1, B1). Không khóa việc sửa phụ đề."""
+
+    loaded = Signal(object)  # Waveform
+    failed = Signal(str, str)
+    done = Signal()
+
+    def __init__(self, service: WaveformService, ctx: ProjectContext) -> None:
+        super().__init__()
+        self._service = service
+        self._ctx = ctx
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            wave = self._service.load(self._ctx, should_cancel=self._cancel.is_set)
+        except OperationCancelled:
+            pass
+        except AppError as exc:
+            self.failed.emit(exc.user_message, exc.detail)
+        except Exception as exc:  # lưới an toàn
+            logger.exception("Lỗi không mong muốn khi vẽ dạng sóng")
+            self.failed.emit("Không vẽ được dạng sóng.", repr(exc))
+        else:
+            if not self._cancel.is_set():
+                self.loaded.emit(wave)
         finally:
             self.done.emit()
