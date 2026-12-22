@@ -442,3 +442,6 @@
   Trang Bìa, Nhận xét, Lời cảm ơn để trống có tiêu đề. Tiêu đề TNR đen; Word tự bỏ font/màu ở style vì trùng Normal.
 - Số trang: v1.0 86; nội dung v1.1 với dàn trang cũ 97; bản gọn 91 (phần đầu 12, C5 18, PL 4). Không đạt ~70 nếu giữ quy cách
   TNR 13, giãn 1,3 và không cắt chữ → hỏi người dùng.
+- Người dùng chọn A + C: mục lục chỉ còn cấp 1–2 (`TOC \o "1-2"`) → 89 trang (−2). Phần C (cắt chữ) chỉ lập danh sách đề xuất, chưa cắt.
+- Thêm `docs/HUONG_DAN_SU_DUNG.md`: hướng dẫn cho người chưa từng dùng, 21 mục, đủ mọi menu/nút/phím tắt v1.1; nhãn đối chiếu
+  với mã (`main_window.py`, `settings_dialog.py`, `formatting.py`, `validation.py`).

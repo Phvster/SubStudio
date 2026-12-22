@@ -321,7 +321,7 @@ def front_matter(doc) -> None:
     title("NHẬN XÉT CỦA GIÁO VIÊN HƯỚNG DẪN", first=True)
     title("LỜI CẢM ƠN")
     title("MỤC LỤC")
-    add_field(doc.add_paragraph(), 'TOC \\o "1-3" \\h \\z \\u', "Nhấn F9 để cập nhật mục lục.")
+    add_field(doc.add_paragraph(), 'TOC \\o "1-2" \\h \\z \\u', "Nhấn F9 để cập nhật mục lục.")
     title("DANH MỤC TỪ VIẾT TẮT")
     add_table(doc, [["Viết tắt", "Ý nghĩa"]] + [[a, b] for a, b in ABBR], 14)
     for k, (head, style) in enumerate((("DANH MỤC HÌNH", "Caption Figure"), ("DANH MỤC BẢNG", "Caption Table"),
