@@ -1,4 +1,6 @@
-"""Cửa sổ chính: dự án, tạo phụ đề chạy nền, trình phát + phụ đề chồng video (Vòng 2), bảng phụ đề, xuất SRT/VTT."""
+"""Cửa sổ chính: dự án, tạo phụ đề chạy nền, trình phát + phụ đề chồng video (Vòng 2), bảng phụ đề, xuất SRT/VTT.
+
+v1.1 (A1): chủ đề sáng/tối, thanh công cụ có biểu tượng, màn hình khởi động "Dự án gần đây"."""
 
 from __future__ import annotations
 
@@ -8,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QEventLoop, QModelIndex, QSettings, QStandardPaths, Qt, QThread, QTimer, QUrl
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence, QShortcut
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QDesktopServices, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -24,7 +26,10 @@ from PySide6.QtWidgets import (
     QProgressDialog,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QTableView,
+    QToolBar,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -45,9 +50,22 @@ from app.ui.models.cue_table_model import COL_TEXT, COLUMN_SAMPLES, CueTableMode
 from app.ui.editing_controller import EditController
 from app.ui.playback_controller import PlaybackController
 from app.ui.recent_projects import RecentProjects
+from app.ui.theme import (
+    THEME_KEY,
+    THEME_LABELS,
+    ThemeMode,
+    apply_theme,
+    current_theme,
+    icon,
+    parse_mode,
+    resolve,
+    set_role,
+    system_prefers_dark,
+)
 from app.ui.widgets.cue_editor import CueEditorPanel
 from app.ui.widgets.validation_panel import ValidationPanel
 from app.ui.widgets.video_panel import VideoPanel
+from app.ui.widgets.welcome_panel import WelcomePanel
 from app.ui.workers import DownloadWorker, TranscriptionWorker
 
 logger = logging.getLogger(__name__)
@@ -97,32 +115,39 @@ class MainWindow(QMainWindow):
         self._validate_timer.setSingleShot(True)
         self._validate_timer.setInterval(VALIDATE_DEBOUNCE_MS)
         self._validate_timer.timeout.connect(self.revalidate_now)
+        self._welcome = WelcomePanel()
         self._build_ui()
         self._build_menu()
-        self.resize(1100, 700)
+        self._build_toolbar()
+        self.resize(1280, 800)
+        hints = QGuiApplication.styleHints()
+        if hints is not None:
+            hints.colorSchemeChanged.connect(self._on_system_scheme_changed)
+        self.apply_theme_mode(self.theme_mode, save=False)
         self._refresh()
+        self._fill_welcome()
 
     # ================================================================ dựng giao diện
 
     def _build_ui(self) -> None:
         self._project_label = QLabel()
-        self._project_label.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self._project_label.setProperty("role", "title")
         self._media_label = QLabel()
+        self._media_label.setProperty("role", "muted")
         self._media_label.setWordWrap(True)  # cảnh báo dài không được đẩy cửa sổ rộng ra
         self._media_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self._import_btn = QPushButton("Nhập video…")
         self._import_btn.clicked.connect(self.import_video_dialog)
-        self._transcribe_btn = QPushButton("Tạo phụ đề…")
-        self._transcribe_btn.clicked.connect(self.start_transcription_dialog)
 
         info = QVBoxLayout()
+        info.setSpacing(0)
         info.addWidget(self._project_label)
         info.addWidget(self._media_label)
         top = QHBoxLayout()
+        top.setContentsMargins(4, 0, 4, 0)
         top.addLayout(info, 1)
         top.addWidget(self._import_btn)
-        top.addWidget(self._transcribe_btn)
 
         self._table = QTableView()
         self._table.setModel(self._model)
@@ -130,51 +155,53 @@ class MainWindow(QMainWindow):
         self._table.setWordWrap(False)
         vheader = self._table.verticalHeader()
         vheader.setVisible(False)
-        # Cue tối đa 2 dòng (max_lines): chiều cao cố định đủ 2 dòng chữ, không tính lại theo nội dung.
         vheader.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
-        vheader.setDefaultSectionSize(self._table.fontMetrics().lineSpacing() * 2 + 10)
-        header = self._table.horizontalHeader()
-        # Độ rộng cột tính từ fontMetrics của chuỗi mẫu rộng nhất → "00:00:01,000" không bị cắt "…".
-        metrics, header_metrics = self._table.fontMetrics(), header.fontMetrics()
-        for col, sample in COLUMN_SAMPLES.items():
-            title = str(self._model.headerData(col, Qt.Orientation.Horizontal))
-            width = max(metrics.horizontalAdvance(sample), header_metrics.horizontalAdvance(title)) + 24
-            header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
-            header.resizeSection(col, width)
-        header.setSectionResizeMode(COL_TEXT, QHeaderView.ResizeMode.Stretch)
+        self._table.setAlternatingRowColors(True)
+        self._table.setShowGrid(False)
+        self._fit_columns()
 
         self._summary_label = QLabel()
-        self._summary_label.setStyleSheet("color: gray;")
+        self._summary_label.setProperty("role", "muted")
 
         # Bố cục (docs/KE_HOACH_PHAN_C.md mục 1): video trái | bảng phải; khung sửa dòng thêm ở C4 (splitter dọc).
         table_box = QWidget()
         table_layout = QVBoxLayout(table_box)
         table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(4)
         table_layout.addWidget(self._table, 1)
         table_layout.addWidget(self._summary_label)
         self._hsplit = QSplitter(Qt.Orientation.Horizontal)
         self._hsplit.addWidget(self._video_panel)
         self._hsplit.addWidget(table_box)
-        self._hsplit.setStretchFactor(0, 5)
-        self._hsplit.setStretchFactor(1, 6)
+        self._hsplit.setStretchFactor(0, 6)
+        self._hsplit.setStretchFactor(1, 5)
         self._vsplit = QSplitter(Qt.Orientation.Vertical)
         self._vsplit.addWidget(self._hsplit)
         self._vsplit.addWidget(self._cue_editor)
         self._vsplit.setStretchFactor(0, 5)
         self._vsplit.setStretchFactor(1, 1)
-        self._vsplit.setSizes([560, 170])
-        self._hsplit.setSizes([500, 600])
+        self._vsplit.setSizes([590, 160])
+        self._hsplit.setSizes([660, 620])
         for splitter, key in ((self._hsplit, "hsplit"), (self._vsplit, "vsplit")):
             state = self._settings.value(f"layout/{key}")
             defaults = splitter.sizes()
             if isinstance(state, QByteArray) and splitter.restoreState(state) and 0 in splitter.sizes():
                 splitter.setSizes(defaults)  # bố cục cũ (vd. trước khi có khung sửa dòng) làm mất một khung → mặc định
 
-        central = QWidget()
-        layout = QVBoxLayout(central)
+        editor_page = QWidget()
+        layout = QVBoxLayout(editor_page)
+        layout.setContentsMargins(10, 8, 10, 6)
+        layout.setSpacing(8)
         layout.addLayout(top)
         layout.addWidget(self._vsplit, 1)
-        self.setCentralWidget(central)
+        # Trang 0: màn hình khởi động (chưa mở dự án) · trang 1: màn hình biên tập (5 vùng của Hình 4.14).
+        self._pages = QStackedWidget()
+        self._pages.addWidget(self._welcome)
+        self._pages.addWidget(editor_page)
+        self.setCentralWidget(self._pages)
+        self._welcome.newRequested.connect(self.new_project_dialog)
+        self._welcome.openRequested.connect(self.open_project_dialog)
+        self._welcome.projectActivated.connect(lambda folder: self.open_project(Path(folder)))
 
         # Đồng bộ hai chiều trình phát ↔ bảng.
         self._table.selectionModel().currentRowChanged.connect(self._on_table_row_changed)
@@ -213,6 +240,8 @@ class MainWindow(QMainWindow):
         self._validation_dock.setWidget(self._validation_panel)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._validation_dock)
         self._validation_dock.hide()
+        self._validation_dock.visibilityChanged.connect(self._fit_dock)
+        self._dock_sized = False
         vp = self._validation_panel
         vp.issueActivated.connect(self.go_to_cue)
         vp.extendSelectedRequested.connect(self.extend_selected)
@@ -222,7 +251,7 @@ class MainWindow(QMainWindow):
         # Thanh trạng thái: thông điệp + tiến trình + nút Hủy.
         self._status_label = QLabel()
         self._progress = QProgressBar()
-        self._progress.setFixedWidth(260)
+        self._progress.setFixedWidth(180)
         self._progress.setTextVisible(True)
         self._cancel_btn = QPushButton("Hủy")
         self._cancel_btn.clicked.connect(self.cancel_transcription)
@@ -233,10 +262,34 @@ class MainWindow(QMainWindow):
         self._progress.hide()
         self._cancel_btn.hide()
 
+    def _fit_columns(self) -> None:
+        """Chiều cao dòng + độ rộng cột theo font HIỆN TẠI (gọi lại sau khi đổi chủ đề vì QSS đổi cỡ chữ)."""
+        self._table.ensurePolished()
+        # Cue tối đa 2 dòng (max_lines): chiều cao cố định đủ 2 dòng chữ, không tính lại theo nội dung.
+        self._table.verticalHeader().setDefaultSectionSize(self._table.fontMetrics().lineSpacing() * 2 + 16)
+        header = self._table.horizontalHeader()
+        header.ensurePolished()
+        # Độ rộng cột tính từ fontMetrics của chuỗi mẫu rộng nhất → "00:00:01,000" không bị cắt "…".
+        metrics, header_metrics = self._table.fontMetrics(), header.fontMetrics()
+        for col, sample in COLUMN_SAMPLES.items():
+            title = str(self._model.headerData(col, Qt.Orientation.Horizontal))
+            width = max(metrics.horizontalAdvance(sample), header_metrics.horizontalAdvance(title)) + 28
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            header.resizeSection(col, width)
+        header.setSectionResizeMode(COL_TEXT, QHeaderView.ResizeMode.Stretch)
+
+    def _fit_dock(self, visible: bool) -> None:
+        """Lần đầu hiện bảng kiểm tra: cao vừa ~5 dòng lỗi để bảng phụ đề và video vẫn đủ chỗ."""
+        if visible and not self._dock_sized:
+            self._dock_sized = True
+            self.resizeDocks([self._validation_dock], [max(200, self.height() // 4)], Qt.Orientation.Vertical)
+
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&Tệp")
         self._act_new = self._action(file_menu, "Dự án &mới…", self.new_project_dialog, QKeySequence.StandardKey.New)
         self._act_open = self._action(file_menu, "&Mở dự án…", self.open_project_dialog, QKeySequence.StandardKey.Open)
+        self._act_new.setShortcut("Ctrl+N")
+        self._act_open.setShortcut("Ctrl+O")
         self._recent_menu = file_menu.addMenu("Mở &gần đây")
         self._recent_menu.aboutToShow.connect(self._fill_recent_menu)
         file_menu.addSeparator()
@@ -271,11 +324,110 @@ class MainWindow(QMainWindow):
         self._act_fix_overlaps = self._action(check_menu, "&Sửa chồng lấn", self.fix_overlaps)
 
         project_menu = self.menuBar().addMenu("&Dự án")
+        self._act_transcribe = self._action(project_menu, "Tạo &phụ đề…", self.start_transcription_dialog, "Ctrl+R")
+        project_menu.addSeparator()
         self._act_vocabulary = self._action(project_menu, "&Từ điển dự án…", self.vocabulary_dialog)
         self._act_relink = self._action(project_menu, "&Liên kết lại video…", self.relink_video_dialog)
 
         settings_menu = self.menuBar().addMenu("&Cài đặt")
         self._act_models_dir = self._action(settings_menu, "Thư mục mô hình…", self.choose_models_dir_dialog)
+        theme_menu = settings_menu.addMenu("&Chủ đề")
+        self._theme_group = QActionGroup(self)
+        self._theme_actions: dict[ThemeMode, QAction] = {}
+        for mode in ThemeMode:
+            act = theme_menu.addAction(THEME_LABELS[mode])
+            act.setCheckable(True)
+            act.triggered.connect(lambda checked=False, m=mode: self.apply_theme_mode(m))
+            self._theme_group.addAction(act)
+            self._theme_actions[mode] = act
+
+    # Biểu tượng Lucide cho từng lệnh trên thanh công cụ (tô lại màu khi đổi chủ đề).
+    _TOOL_ICONS = {"new": "file-plus", "open": "folder-open", "transcribe": "captions", "undo": "undo-2",
+                   "redo": "redo-2", "check": "list-checks", "export": "download"}  # fmt: skip
+
+    def _build_toolbar(self) -> None:
+        bar = QToolBar("Thanh công cụ", self)
+        bar.setObjectName("main_toolbar")
+        bar.setMovable(False)
+        bar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, bar)
+        self._toolbar = bar
+        export_menu = QMenu(self)
+        export_menu.addAction(self._act_export_srt)
+        export_menu.addAction(self._act_export_vtt)
+        self._export_btn = QToolButton(self)
+        self._export_btn.setText("Xuất")
+        self._export_btn.setMenu(export_menu)
+        self._export_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self._export_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self._export_btn.setToolTip("Xuất phụ đề: SRT (Ctrl+E) · VTT (Ctrl+Shift+E)")
+        # Nút "Kiểm tra" riêng (nhãn ngắn), đồng bộ hai chiều với việc ẩn/hiện bảng kiểm tra.
+        self._act_check = QAction("Kiểm tra", self)
+        self._act_check.setCheckable(True)
+        self._act_check.setShortcut(self._act_show_issues.shortcut())
+        self._act_check.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)  # F7 đã thuộc mục menu
+        self._act_check.toggled.connect(self._validation_dock.setVisible)
+        self._validation_dock.visibilityChanged.connect(self._sync_check_action)
+        self._tool_actions = {"new": self._act_new, "open": self._act_open, "transcribe": self._act_transcribe,
+                              "undo": self._act_undo, "redo": self._act_redo, "check": self._act_check}  # fmt: skip
+        labels = {"new": "Dự án mới", "open": "Mở", "transcribe": "Tạo phụ đề", "undo": "Hoàn tác",
+                  "redo": "Làm lại", "check": "Kiểm tra"}  # fmt: skip
+        for key in ("new", "open", None, "transcribe", None, "undo", "redo", None, "check"):
+            if key is None:
+                bar.addSeparator()
+                continue
+            act = self._tool_actions[key]
+            bar.addAction(act)
+            button = bar.widgetForAction(act)
+            if isinstance(button, QToolButton):
+                button.setText(labels[key])  # nhãn ngắn trên thanh; menu giữ nhãn đầy đủ
+            self._set_tooltip(act, labels[key])
+        bar.addWidget(self._export_btn)
+        # Giữ tên cũ cho test/mã khác: nút "Tạo phụ đề…" giờ nằm trên thanh công cụ.
+        transcribe = bar.widgetForAction(self._act_transcribe)
+        assert isinstance(transcribe, QToolButton)
+        self._transcribe_btn = transcribe
+
+    def _sync_check_action(self, _visible: bool) -> None:
+        self._act_check.blockSignals(True)
+        self._act_check.setChecked(not self._validation_dock.isHidden())
+        self._act_check.blockSignals(False)
+
+    @staticmethod
+    def _set_tooltip(act: QAction, label: str) -> None:
+        keys = act.shortcut().toString(QKeySequence.SequenceFormat.NativeText)
+        act.setToolTip(f"{label} ({keys})" if keys else label)
+
+    # ================================================================ chủ đề (v1.1, A1)
+
+    @property
+    def theme_mode(self) -> ThemeMode:
+        return parse_mode(self._settings.value(THEME_KEY, ThemeMode.SYSTEM.value))
+
+    def apply_theme_mode(self, mode: ThemeMode, save: bool = True) -> None:
+        if save:
+            self._settings.setValue(THEME_KEY, mode.value)
+        theme = resolve(mode, system_prefers_dark())
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_theme(app, theme)
+        self._theme_actions[mode].setChecked(True)
+        self._model.set_theme(theme)
+        self._refresh_icons()
+        self._fit_columns()
+
+    def _on_system_scheme_changed(self, _scheme: object) -> None:
+        if self.theme_mode is ThemeMode.SYSTEM:
+            self.apply_theme_mode(ThemeMode.SYSTEM, save=False)
+
+    def _refresh_icons(self) -> None:
+        color = current_theme().text
+        for key, act in self._tool_actions.items():
+            act.setIcon(icon(self._TOOL_ICONS[key], color))
+        self._export_btn.setIcon(icon(self._TOOL_ICONS["export"], color))
+        accent = current_theme().accent
+        self._welcome.set_icons(icon("file-plus", accent, 28), icon("folder-open", accent, 28))
+        self._video_panel.set_icons(lambda name: icon(name, color))
 
     def _action(self, menu: QMenu, text: str, slot: Callable[[], object],
                 shortcut: QKeySequence | QKeySequence.StandardKey | str | None = None) -> QAction:  # fmt: skip
@@ -285,6 +437,15 @@ class MainWindow(QMainWindow):
         act.triggered.connect(lambda checked=False: slot())
         menu.addAction(act)
         return act
+
+    def _fill_welcome(self) -> None:
+        """Thẻ "Dự án gần đây" trên màn hình khởi động (đọc tóm tắt chỉ-đọc qua ProjectService)."""
+        projects = self._services.projects
+        self._welcome.set_recent([(f, projects.summarize(Path(f))) for f in self._recent.items()])
+
+    @property
+    def welcome(self) -> WelcomePanel:
+        return self._welcome
 
     def _fill_recent_menu(self) -> None:
         self._recent_menu.clear()
@@ -329,14 +490,15 @@ class MainWindow(QMainWindow):
         self._project_label.setText(f"Dự án: {ctx.project.name}" if ctx else "Chưa mở dự án")
         if ctx is None:
             self._media_label.setText("Vào menu Tệp → Dự án mới… hoặc Mở dự án… để bắt đầu.")
-            self._media_label.setStyleSheet("")
+            set_role(self._media_label, "muted")
         elif media is None:
             self._media_label.setText("Chưa có video. Bấm “Nhập video…”.")
-            self._media_label.setStyleSheet("")
+            set_role(self._media_label, "muted")
 
         self._act_new.setEnabled(not running)
         self._act_open.setEnabled(not running)
         self._act_models_dir.setEnabled(not running)
+        self._pages.setCurrentIndex(0 if ctx is None else 1)
         self._act_vocabulary.setEnabled(ctx is not None and not running)
         self._act_relink.setEnabled(ctx is not None and media is not None and self._media_offline and not running)
         self._act_undo.setEnabled(self._editor.stack.canUndo() and not running)
@@ -353,7 +515,8 @@ class MainWindow(QMainWindow):
         legacy_without_media = ctx is not None and media is None
         self._import_btn.setVisible(legacy_without_media)
         self._import_btn.setEnabled(legacy_without_media and not running)
-        self._transcribe_btn.setEnabled(ctx is not None and media is not None and not self._media_offline and not running)
+        self._act_transcribe.setEnabled(ctx is not None and media is not None and not self._media_offline and not running)
+        self._export_btn.setEnabled(has_cues and not running)
         self._act_export_srt.setEnabled(has_cues and not running)
         self._act_export_vtt.setEnabled(has_cues and not running)
 
@@ -377,11 +540,11 @@ class MainWindow(QMainWindow):
         except AppError as exc:
             offline = " Đang mở không có video: chỉ xem/sửa chữ (Dự án → Liên kết lại video…)." if self._media_offline else ""
             self._media_label.setText(f"{media_summary(media)}\n⚠ {exc.user_message}{offline}")
-            self._media_label.setStyleSheet("color: #b00020;")
+            set_role(self._media_label, "danger")
             self._video_panel.set_source(None)
             return
         self._media_label.setText(media_summary(media))
-        self._media_label.setStyleSheet("")
+        set_role(self._media_label, "muted")
         self._video_panel.set_source(media.path)
 
     def _load_cues(self) -> None:

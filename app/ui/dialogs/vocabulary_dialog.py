@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from app.domain.vocabulary import build_hints, format_terms, parse_terms
+from app.ui.theme import set_role
 
 
 class VocabularyDialog(QDialog):
@@ -45,7 +46,7 @@ class VocabularyDialog(QDialog):
             terms = parse_terms(self.raw_text)
         except ValueError as exc:
             self._status.setText(str(exc))
-            self._status.setStyleSheet("color: #d32f2f;")
+            set_role(self._status, "danger")
             self._save.setEnabled(False)
             return
         hints = build_hints(terms)
@@ -53,7 +54,7 @@ class VocabularyDialog(QDialog):
         if hints.dropped_terms:
             text += f" Quá dài: {len(hints.dropped_terms)} mục cuối sẽ không được dùng."
         self._status.setText(text)
-        self._status.setStyleSheet("color: gray;" if not hints.dropped_terms else "color: #d32f2f;")
+        set_role(self._status, "danger" if hints.dropped_terms else "muted")
         self._save.setEnabled(True)
 
     @property

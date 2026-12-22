@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.services.export_service import safe_filename
+from app.ui.theme import set_role
 
 VIDEO_FILTER = (
     "Video/âm thanh (*.mp4 *.mkv *.mov *.avi *.webm *.m4v *.wmv *.mp3 *.wav *.m4a *.flac *.aac *.ogg);;Tất cả tệp (*)"
@@ -55,7 +56,7 @@ class NewProjectDialog(QDialog):
 
         self._preview = QLabel()
         self._preview.setWordWrap(True)
-        self._preview.setStyleSheet("color: gray;")
+        set_role(self._preview, "muted")
 
         form = QFormLayout()
         form.addRow("Video:", video_row)

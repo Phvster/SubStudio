@@ -24,10 +24,9 @@ from PySide6.QtWidgets import (
 from app.domain.editing import normalize_cue_text
 from app.domain.models import Cue, SegmentationRules
 from app.ui.formatting import format_clock, format_decimal, parse_clock
+from app.ui.theme import set_role
 
 NUDGE_MS = 100
-_RED = "color: #d32f2f;"
-_GRAY = "color: gray;"
 
 
 def line_report(text: str, rules: SegmentationRules) -> tuple[str, bool]:
@@ -61,7 +60,8 @@ class CueEditorPanel(QWidget):
         self.text = QPlainTextEdit()
         self.text.setPlaceholderText("Chọn một dòng trong bảng để sửa. Ctrl+Enter để lưu.")
         self.text.setTabChangesFocus(True)
-        self.text.setMaximumHeight(90)
+        self.text.setMaximumHeight(96)
+        self.text.setProperty("role", "cue")  # chữ phụ đề lớn hơn (QSS)
         self.counts = QLabel()
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -122,7 +122,8 @@ class CueEditorPanel(QWidget):
         left.addWidget(self.text)
         left.addWidget(self.counts)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setSpacing(12)
         layout.addLayout(left, 3)
         right = QVBoxLayout()
         right.addLayout(timing)
@@ -251,7 +252,7 @@ class CueEditorPanel(QWidget):
 
     def _set_status(self, text: str, error: bool = False) -> None:
         self.status.setText(text)
-        self.status.setStyleSheet(_RED if error else _GRAY)
+        set_role(self.status, "danger" if error else "muted")
 
     def _update_counts(self) -> None:
         text = self.text.toPlainText()
@@ -264,4 +265,4 @@ class CueEditorPanel(QWidget):
         if self.is_dirty:
             report += " · chưa lưu (Ctrl+Enter)"
         self.counts.setText(report)
-        self.counts.setStyleSheet(_RED if over else _GRAY)
+        set_role(self.counts, "danger" if over else "muted")

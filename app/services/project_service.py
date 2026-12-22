@@ -8,10 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.domain.errors import AppError
-from app.domain.models import MediaFile, Project, SegmentationRules
+from app.domain.models import MediaFile, Project, ProjectSummary, SegmentationRules
 from app.domain.vocabulary import parse_terms
 from app.infra.storage.repository import IProjectRepository
-from app.infra.storage.sqlite_repository import SCHEMA_VERSION, SqliteProjectRepository
+from app.infra.storage.sqlite_repository import SCHEMA_VERSION, SqliteProjectRepository, read_summary
 from app.services.common import Clock, epoch_ms
 
 logger = logging.getLogger(__name__)
@@ -108,6 +108,10 @@ class ProjectService:
             sub.mkdir(exist_ok=True)
         logger.info("Đã mở dự án %s", folder)
         return ProjectContext(folder, repo)
+
+    def summarize(self, folder: Path) -> ProjectSummary | None:
+        """Tóm tắt cho màn hình khởi động (v1.1); không mở dự án, không ghi gì vào tệp."""
+        return read_summary(Path(folder) / DB_NAME)
 
     # ------------------------------------------------------------ từ điển dự án (Vòng 2, A3)
 

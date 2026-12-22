@@ -8,6 +8,7 @@ ROOT = Path(SPECPATH).resolve().parent
 
 datas = [
     (str(ROOT / "app" / "infra" / "storage" / "schema.sql"), "app/infra/storage"),
+    (str(ROOT / "app" / "ui" / "icons"), "app/ui/icons"),  # v1.1: biểu tượng SVG Lucide (ISC)
 ]
 datas += collect_data_files("faster_whisper")  # assets/silero_vad_v6.onnx (lọc VAD)
 # Mô hình CRF tách từ (chạy offline). Bỏ dữ liệu của các module bị loại ở excludes: nếu còn thư mục agent/static thì

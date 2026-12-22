@@ -157,8 +157,8 @@ def test_cue_table_cps_red_when_over_limit(qapp) -> None:
     model.set_cues([fast], max_cps=25.0)  # giới hạn theo quy tắc của dự án
     assert model.data(model.index(0, COL_CPS), Qt.ItemDataRole.ForegroundRole) is None
     # Đỏ vẫn đọc được trên nền vàng của dòng cần xem lại, nền trắng và nền tối.
-    for bg in (REVIEW_BACKGROUND, QColor(255, 255, 255), QColor(30, 30, 30)):
-        assert _contrast(CPS_HIGH_FOREGROUND, bg) >= 3.0
+    for bg in (REVIEW_BACKGROUND, QColor(255, 255, 255)):  # chủ đề Sáng; chủ đề Tối: tests/test_theme.py
+        assert _contrast(CPS_HIGH_FOREGROUND, bg) >= 4.5
 
 
 def test_cue_table_review_cps_cell_stays_red(qapp) -> None:
@@ -988,3 +988,64 @@ def test_ctrl_z_in_text_box_undoes_app_command_unless_typing(edited) -> None:
     QTest.keyClicks(ed, "abc")
     QTest.keyClick(ed, Qt.Key.Key_Z, ctrl)
     assert ed.toPlainText() == before and len(_db(w)) == n + 1  # chỉ bỏ chữ vừa gõ
+
+
+# ---------------------------------------------------------------- v1.1 A1: màn hình khởi động, thanh công cụ, chủ đề
+
+
+def test_welcome_page_until_project_opened(h, vn_dir: Path, video: Path) -> None:
+    w = h.win
+    assert w._pages.currentWidget() is w.welcome
+    assert w.welcome.cards == [] and not w.welcome.empty_label.isHidden()
+    assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+    assert w._pages.currentIndex() == 1
+
+
+def test_welcome_recent_cards_open_project(h, qapp, tmp_path: Path, vn_dir: Path, video: Path) -> None:
+    assert h.win.create_project(vn_dir / "Dự án A", "Dự án A", video)
+    h.win.close()
+    w = h.window(tmp_path)  # lần mở ứng dụng sau
+    h.win = w
+    cards = w.welcome.cards
+    assert len(cards) == 1 and cards[0].title.text() == "Dự án A"
+    assert "video thử.mp4" in cards[0].detail.text() and "chưa có phụ đề" in cards[0].detail.text()
+    cards[0].activated.emit(cards[0].folder)
+    assert w.context is not None and w.context.project.name == "Dự án A"
+
+
+def test_welcome_card_for_missing_project(h, tmp_path: Path) -> None:
+    RecentProjects(h.settings).add(tmp_path / "đã xóa")
+    w = h.window(tmp_path)
+    try:
+        assert len(w.welcome.cards) == 1 and "Không mở được" in w.welcome.cards[0].detail.text()
+    finally:
+        w.close()
+
+
+def test_toolbar_has_icons_and_shortcut_tooltips(h) -> None:
+    w = h.win
+    tips = {key: act.toolTip() for key, act in w._tool_actions.items()}
+    assert tips["new"] == "Dự án mới (Ctrl+N)" and tips["open"] == "Mở (Ctrl+O)"
+    assert tips["transcribe"] == "Tạo phụ đề (Ctrl+R)" and tips["check"] == "Kiểm tra (F7)"
+    assert tips["undo"] == "Hoàn tác (Ctrl+Z)" and tips["redo"] == "Làm lại (Ctrl+Y)"
+    assert all(not act.icon().isNull() for act in w._tool_actions.values())
+    assert "Ctrl+E" in w._export_btn.toolTip() and not w._export_btn.isEnabled()
+
+
+def test_theme_switch_saves_setting_and_recolors(h, qapp) -> None:
+    from app.ui.theme import DARK, LIGHT, ThemeMode, current_theme
+
+    w = h.win
+    model = w.cue_model
+    model.set_cues([Cue(1, 0, 1_000, "a" * 20, needs_review=True)], max_cps=17.0)
+    try:
+        w.apply_theme_mode(ThemeMode.DARK)
+        assert h.settings.value("ui/theme") == "dark" and current_theme() is DARK
+        assert model.data(model.index(0, COL_CPS), Qt.ItemDataRole.ForegroundRole).color() == QColor(DARK.danger)
+        assert model.data(model.index(0, COL_TEXT), Qt.ItemDataRole.BackgroundRole).color() == QColor(DARK.review_bg)
+        assert w._theme_actions[ThemeMode.DARK].isChecked()
+        header = w._table.horizontalHeader()  # QSS đổi cỡ chữ → cột thời gian vẫn đủ rộng
+        assert header.sectionSize(COL_START) >= w._table.fontMetrics().horizontalAdvance(COLUMN_SAMPLES[COL_START])
+    finally:
+        w.apply_theme_mode(ThemeMode.LIGHT)
+    assert current_theme() is LIGHT

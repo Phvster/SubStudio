@@ -352,3 +352,13 @@
 - Bỏ tiêu đề trong mọi sơ đồ PlantUML cho đồng nhất; vẽ lại h4_15; che đường dẫn cá nhân trên ảnh chụp (bản sao ở docs/report/hinh/).
 - Dựng `BaoCao_SubStudio.docx` bằng build_docx.py + update_docx.py (Word COM cập nhật mục lục): 86 trang; chỉ Hình 4.15 nằm ngang vì nằm ngang làm chữ 4.7 còn ~6 pt.
 - Thứ tự trích dẫn đầu tiên ở C1 ([1],[6],[4]…) chưa theo thứ tự xuất hiện; không đánh lại vì C1 không thuộc phạm vi sửa.
+
+## 2026-12-22 — v1.1 A1: giao diện (chủ đề sáng/tối, thanh công cụ, màn hình khởi động)
+- Nhánh `v1.1` tách từ `v1.0` (+ commit tài liệu báo cáo trên main). `app/ui/theme.py`: Fusion + QPalette + một QSS chung;
+  mặc định theo Windows (`QStyleHints.colorScheme`, đổi theo khi Windows đổi), chọn Sáng/Tối ở Cài đặt → Chủ đề (QSettings `ui/theme`).
+- Màu trạng thái theo chủ đề; test `test_theme.py` kiểm tra 12 cặp màu ≥ 4,5:1 ở cả hai chủ đề. Đỏ cũ (211,47,47) chỉ đạt
+  2,97:1 trên nền tối → chủ đề Tối dùng #ff8a80; ô ✖/⚠ giữ nền + chữ cố định. Nhãn đổi màu dùng thuộc tính `role` của QSS.
+- Thanh công cụ 7 lệnh, biểu tượng Lucide 1.95 (ISC, tô màu lúc chạy bằng QSvgRenderer), tooltip kèm phím tắt; thêm Ctrl+R = Tạo phụ đề.
+- Màn hình khởi động: thẻ dự án gần đây đọc `project.db` ở chế độ chỉ đọc (`read_summary`, URI `mode=ro`) → không nâng cấp/không sửa dự án.
+- Lỗi gặp: QSS đổi cỡ chữ sau khi đã tính độ rộng cột → cột giờ bị cắt; sửa bằng `_fit_columns()` gọi lại sau mỗi lần đổi chủ đề.
+  Ảnh duyệt: `scripts/chup_giao_dien.py` (dự án mẫu ở thư mục tạm, QSettings .ini riêng). 548 test xanh.

@@ -7,8 +7,9 @@ Không dùng ``infra/subtitles/time_format`` vì UI không gọi trực tiếp i
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
-from app.domain.models import MediaFile
+from app.domain.models import MediaFile, ProjectSummary
 
 LANGUAGE_CHOICES: list[tuple[str, str | None]] = [
     ("Tự động", None),
@@ -87,3 +88,18 @@ def media_summary(media: MediaFile) -> str:
 def model_label(name: str, description: str, size_mb: int, downloaded: bool) -> str:
     status = "đã có trên máy" if downloaded else f"chưa tải — cần Internet, ~{size_mb} MB"
     return f"{name} — {description} ({status})"
+
+
+def format_date(epoch_ms: int) -> str:
+    """Thời điểm theo giờ máy: ``"22/12/2026 14:05"``."""
+    return datetime.fromtimestamp(epoch_ms / 1000).strftime("%d/%m/%Y %H:%M")
+
+
+def recent_card_lines(summary: ProjectSummary) -> tuple[str, str, str]:
+    """(tên, "video — thời lượng · n phụ đề", "Sửa lần cuối: …") cho thẻ dự án gần đây."""
+    if summary.video_name:
+        video = f"{summary.video_name} — {format_media_duration(summary.duration_ms or 0)}"
+    else:
+        video = "Chưa có video"
+    cues = f"{summary.cue_count} phụ đề" if summary.cue_count else "chưa có phụ đề"
+    return summary.name, f"{video} · {cues}", f"Sửa lần cuối: {format_date(summary.updated_at)}"

@@ -198,3 +198,15 @@ class ValidationIssue:
     code: str
     severity: Severity
     message: str
+
+
+@dataclass(frozen=True)
+class ProjectSummary:
+    """Thông tin rút gọn của một dự án cho thẻ "Dự án gần đây" (v1.1) — đọc mà không mở/nâng cấp dự án."""
+
+    folder: Path
+    name: str
+    updated_at: int  # epoch ms
+    video_name: str | None
+    duration_ms: int | None
+    cue_count: int

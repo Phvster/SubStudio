@@ -10,6 +10,7 @@ from PySide6.QtGui import QBrush, QColor
 from app.domain.models import Cue, Severity, ValidationIssue
 from app.services.validation import CODE_LABELS
 from app.ui.formatting import CLOCK_SAMPLE, format_clock, format_decimal, format_seconds
+from app.ui.theme import LIGHT, Theme
 
 COLUMNS = ["STT", "⚠", "Bắt đầu", "Kết thúc", "Thời lượng", "CPS", "Nội dung"]
 COL_INDEX, COL_REVIEW, COL_START, COL_END, COL_DURATION, COL_CPS, COL_TEXT = range(len(COLUMNS))
@@ -17,18 +18,17 @@ COL_INDEX, COL_REVIEW, COL_START, COL_END, COL_DURATION, COL_CPS, COL_TEXT = ran
 COLUMN_SAMPLES = {COL_INDEX: "9999", COL_REVIEW: "⚠", COL_START: CLOCK_SAMPLE, COL_END: CLOCK_SAMPLE,
                   COL_DURATION: "99,99 s", COL_CPS: "99,9"}  # fmt: skip
 
-# Nền vàng nhạt CỐ ĐỊNH + chữ tối CỐ ĐỊNH: đọc rõ cả giao diện sáng lẫn tối của Windows
-# (Vòng 1 chỉ đặt nền → giao diện tối cho chữ trắng trên nền vàng).
-REVIEW_BACKGROUND = QColor(255, 236, 179)
-REVIEW_FOREGROUND = QColor(33, 33, 33)
-CPS_HIGH_FOREGROUND = QColor(211, 47, 47)  # đỏ, đủ tương phản trên nền sáng, nền tối và nền vàng
+# Màu theo chủ đề (v1.1, app/ui/theme.py); các hằng dưới đây là giá trị của chủ đề Sáng (mặc định, dùng trong test).
+# Ô ✖/⚠ có nền + chữ CỐ ĐỊNH ở cả hai chủ đề; dòng "cần xem lại" và chữ CPS đỏ đổi theo chủ đề để đủ tương phản.
+REVIEW_BACKGROUND = QColor(LIGHT.review_bg)
+REVIEW_FOREGROUND = QColor(LIGHT.review_fg)
+CPS_HIGH_FOREGROUND = QColor(LIGHT.danger)
 REVIEW_MARK = "⚠"
-# Cột ⚠ theo mức lỗi kiểm tra (Vòng 3, B2): nền + chữ CỐ ĐỊNH (đọc rõ ở cả giao diện sáng/tối).
 CRITICAL_MARK = "✖"
-CRITICAL_BACKGROUND = QColor(198, 40, 40)
-CRITICAL_FOREGROUND = QColor(255, 255, 255)
-WARNING_BACKGROUND = QColor(255, 236, 179)  # = nền dòng cần xem lại; biểu tượng ⚠ (emoji màu cam) vẫn nổi rõ
-WARNING_FOREGROUND = QColor(33, 33, 33)
+CRITICAL_BACKGROUND = QColor(LIGHT.critical_bg)
+CRITICAL_FOREGROUND = QColor(LIGHT.critical_fg)
+WARNING_BACKGROUND = QColor(LIGHT.warning_bg)
+WARNING_FOREGROUND = QColor(LIGHT.warning_fg)
 ISSUES_HEADER_TOOLTIP = "Kiểm tra phụ đề: ✖ đỏ = lỗi nghiêm trọng (chặn xuất) · ⚠ vàng = cảnh báo"
 REVIEW_TOOLTIP = "AI không chắc chắn ở đoạn này (có từ xác suất < 0,5) — nên nghe lại."
 
@@ -44,6 +44,12 @@ class CueTableModel(QAbstractTableModel):
         self._cues: list[Cue] = []
         self._max_cps = 17.0
         self._issues: dict[int | None, list[ValidationIssue]] = {}
+        self._theme = LIGHT
+
+    def set_theme(self, theme: Theme) -> None:
+        self._theme = theme
+        if self._cues:
+            self.dataChanged.emit(self.index(0, 0), self.index(len(self._cues) - 1, len(COLUMNS) - 1))
 
     def set_cues(self, cues: Sequence[Cue], max_cps: float | None = None) -> None:
         self.beginResetModel()
@@ -121,13 +127,14 @@ class CueTableModel(QAbstractTableModel):
             }[col]
         if role == Qt.ItemDataRole.TextAlignmentRole:
             return {COL_TEXT: _LEFT, COL_REVIEW: _CENTER}.get(col, _RIGHT)
+        t = self._theme
         if role == Qt.ItemDataRole.BackgroundRole and cue.needs_review:
-            return QBrush(REVIEW_BACKGROUND)
+            return QBrush(QColor(t.review_bg))
         if role == Qt.ItemDataRole.ForegroundRole:
             if col == COL_CPS and cps_high:
-                return QBrush(CPS_HIGH_FOREGROUND)
+                return QBrush(QColor(t.danger))
             if cue.needs_review:
-                return QBrush(REVIEW_FOREGROUND)  # chữ tối trên nền vàng, bất kể giao diện
+                return QBrush(QColor(t.review_fg))
             return None
         if role == Qt.ItemDataRole.ToolTipRole:
             if col == COL_CPS and cps_high:
@@ -144,9 +151,9 @@ class CueTableModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return CRITICAL_MARK if critical else REVIEW_MARK
         if role == Qt.ItemDataRole.BackgroundRole:
-            return QBrush(CRITICAL_BACKGROUND if critical else WARNING_BACKGROUND)
+            return QBrush(QColor(self._theme.critical_bg if critical else self._theme.warning_bg))
         if role == Qt.ItemDataRole.ForegroundRole:
-            return QBrush(CRITICAL_FOREGROUND if critical else WARNING_FOREGROUND)
+            return QBrush(QColor(self._theme.critical_fg if critical else self._theme.warning_fg))
         issues = self.issues_of(row)
         if not issues:
             return REVIEW_TOOLTIP

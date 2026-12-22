@@ -74,6 +74,14 @@ hoặc tại trang nguồn được liệt kê.
   typing_extensions 4.16      PSF-2.0      https://github.com/python/typing_extensions
 
 ---------------------------------------------------------------------
+5b. Biểu tượng giao diện (v1.1)
+---------------------------------------------------------------------
+  Lucide (lucide-static 1.95.0)  ISC License  https://lucide.dev
+  Tệp      : app\ui\icons\*.svg (trong gói: _internal\app\ui\icons\)
+  Toàn văn : app\ui\icons\LICENSE-lucide.txt
+  Ghi chú  : SVG được tô lại màu theo chủ đề sáng/tối khi chạy; nội dung hình không sửa.
+
+---------------------------------------------------------------------
 6. Môi trường chạy
 ---------------------------------------------------------------------
   Python 3.12                 PSF License  https://www.python.org

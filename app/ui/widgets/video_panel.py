@@ -8,10 +8,11 @@ hiển thị video. Thời điểm khung hình lấy từ ``QVideoSink.videoFram
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QRectF, QSizeF, Qt, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPen, QResizeEvent, QTextOption
+from PySide6.QtGui import QBrush, QColor, QFont, QIcon, QPen, QResizeEvent, QTextOption
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer, QVideoFrame
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (
@@ -126,12 +127,13 @@ class VideoPanel(QWidget):
         self.player.setAudioOutput(self._audio)
         self.player.setVideoOutput(self._video)
         self._last_frame_ms = -1
+        self._icons: dict[str, QIcon] = {}
 
         self._play_btn = QPushButton("▶")
         self._play_btn.setToolTip("Phát/Dừng (Space, Ctrl+Space)")
         self._play_btn.setFixedWidth(40)
         self._play_btn.clicked.connect(self.toggle_play)
-        self.loop_btn = QPushButton("⟲ Lặp dòng")
+        self.loop_btn = QPushButton("Lặp dòng")
         self.loop_btn.setCheckable(True)
         self.loop_btn.setToolTip("Lặp lại dòng phụ đề đang chọn")
         self.loop_btn.toggled.connect(self.loopToggled)
@@ -142,6 +144,8 @@ class VideoPanel(QWidget):
         self._time.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         controls = QHBoxLayout()
+        controls.setContentsMargins(0, 6, 0, 0)
+        controls.setSpacing(8)
         controls.addWidget(self._play_btn)
         controls.addWidget(self.loop_btn)
         controls.addWidget(self._slider, 1)
@@ -160,6 +164,12 @@ class VideoPanel(QWidget):
         self.player.errorOccurred.connect(self._on_error)
         self.player.mediaStatusChanged.connect(self._on_media_status)
         self.set_controls_enabled(False)
+
+    def set_icons(self, make: Callable[[str], QIcon]) -> None:
+        """Biểu tượng theo chủ đề (v1.1): phát/dừng/lặp."""
+        self._icons = {name: make(name) for name in ("play", "pause", "repeat")}
+        self.loop_btn.setIcon(self._icons["repeat"])
+        self._on_state(self.player.playbackState())
 
     # ------------------------------------------------------------ nguồn
 
@@ -255,7 +265,12 @@ class VideoPanel(QWidget):
             self.player.pause()
 
     def _on_state(self, state: QMediaPlayer.PlaybackState) -> None:
-        self._play_btn.setText("⏸" if state == QMediaPlayer.PlaybackState.PlayingState else "▶")
+        playing = state == QMediaPlayer.PlaybackState.PlayingState
+        if self._icons:
+            self._play_btn.setText("")
+            self._play_btn.setIcon(self._icons["pause" if playing else "play"])
+        else:
+            self._play_btn.setText("⏸" if playing else "▶")
 
     def _on_error(self, error: QMediaPlayer.Error, message: str) -> None:
         logger.error("Lỗi trình phát (%s): %s", error, message)

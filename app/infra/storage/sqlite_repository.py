@@ -17,6 +17,7 @@ from app.domain.models import (
     CueSource,
     MediaFile,
     Project,
+    ProjectSummary,
     RunStatus,
     Segment,
     SegmentationRules,
@@ -443,3 +444,36 @@ class SqliteProjectRepository:
                 (self._project_id,),
             ).fetchall()
         return [(r["at_ms"], r["action"], r["command"], r["cue_count"]) for r in rows]
+
+
+def read_summary(db_path: Path) -> ProjectSummary | None:
+    """Đọc tên, video, thời lượng, ngày sửa của dự án ở chế độ CHỈ ĐỌC (không nâng cấp, không sửa run dở).
+
+    Trả ``None`` nếu tệp không tồn tại, không phải dự án hoặc của phiên bản mới hơn — thẻ dự án gần đây chỉ cần bỏ qua.
+    """
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        return None
+    try:
+        conn = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+    except sqlite3.DatabaseError:
+        return None
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if not 1 <= version <= SCHEMA_VERSION:
+            return None
+        row = conn.execute("SELECT id, name, updated_at FROM project ORDER BY id LIMIT 1").fetchone()
+        if row is None:
+            return None
+        media = conn.execute("SELECT path, duration_ms FROM media_file WHERE project_id = ?", (row[0],)).fetchone()
+        count = conn.execute("SELECT COUNT(*) FROM cue WHERE project_id = ?", (row[0],)).fetchone()[0]
+    except sqlite3.DatabaseError as exc:
+        logger.info("Không đọc được tóm tắt dự án %s: %r", db_path, exc)
+        return None
+    finally:
+        conn.close()
+    return ProjectSummary(
+        folder=db_path.parent, name=str(row[1]), updated_at=int(row[2]),
+        video_name=Path(media[0]).name if media else None, duration_ms=int(media[1]) if media else None,
+        cue_count=int(count),
+    )  # fmt: skip
