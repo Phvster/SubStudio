@@ -45,7 +45,7 @@ class WaveformView(QWidget):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setMinimumHeight(64)
+        self.setMinimumHeight(40)  # thấp được khi cửa sổ chật (xem VideoPanel)
         self.setMaximumHeight(84)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.setMouseTracking(True)

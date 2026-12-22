@@ -182,7 +182,7 @@ class FfmpegAdapter:
                 pos_ms = parse_progress_line(line)
                 if pos_ms is not None and on_progress is not None and duration_ms:
                     on_progress(min(pos_ms / duration_ms, 1.0))
-            read_to_end = True
+            read_to_end = not cancelled  # `break` khi hủy cũng rơi xuống đây: phải dừng ffmpeg, không chờ nó chạy hết
         finally:
             if not read_to_end:  # bị hủy, hoặc callback ném lỗi: không để ffmpeg chạy mồ côi
                 self._stop(proc)

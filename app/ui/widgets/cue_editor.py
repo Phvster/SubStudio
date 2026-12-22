@@ -137,17 +137,31 @@ class CueEditorPanel(QWidget):
                       context=Qt.ShortcutContext.WidgetWithChildrenShortcut)  # fmt: skip
         self.text.textChanged.connect(self._on_text_changed)
         self.text.installEventFilter(self)  # Ctrl+Z / Ctrl+Y khi không gõ dở → hoàn tác của ứng dụng
+        self.start.installEventFilter(self)  # ô giờ cũng vậy (lỗi L10)
+        self.end.installEventFilter(self)
         self.set_cue(None)
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 (tên của Qt)
-        """Ô chữ luôn giành phím hoàn tác/làm lại cho lịch sử gõ của riêng nó. Không có chữ gõ dở thì lịch sử đó trống
-        → phím "không có tác dụng" (vd. ngay sau khi tách dòng). Khi ấy nhường phím cho menu Chỉnh sửa."""
-        if obj is self.text and event.type() == QEvent.Type.ShortcutOverride and not self.is_dirty:
+        """Ô chữ và ô giờ luôn giành phím hoàn tác/làm lại cho lịch sử gõ của riêng chúng. Không có gì gõ dở thì lịch sử
+        đó trống → phím "không có tác dụng" (vd. ngay sau khi tách dòng, L2; ngay sau khi sửa giờ, L10).
+        Khi ấy nhường phím cho menu Chỉnh sửa."""
+        if event.type() == QEvent.Type.ShortcutOverride and not self._editing(obj):
             assert isinstance(event, QKeyEvent)
             if event.matches(QKeySequence.StandardKey.Undo) or event.matches(QKeySequence.StandardKey.Redo):
                 event.ignore()
                 return True
         return super().eventFilter(obj, event)
+
+    def _editing(self, obj: QObject) -> bool:
+        """Ô đang có nội dung gõ dở (chưa lưu) thì giữ phím hoàn tác cho lịch sử gõ của chính ô đó."""
+        if obj is self.text:
+            return self.is_dirty
+        if obj is self.start or obj is self.end:
+            if self._cue is None:
+                return False
+            saved = self._cue.start_ms if obj is self.start else self._cue.end_ms
+            return obj.text() != format_clock(saved)  # type: ignore[attr-defined]
+        return True
 
     # ------------------------------------------------------------ dữ liệu
 

@@ -152,3 +152,29 @@ def test_burn_subtitles_cancel_leaves_nothing(make_media, vn_dir: Path) -> None:
     with pytest.raises(OperationCancelled):
         FfmpegAdapter().burn_subtitles(src, ass, dst, should_cancel=lambda: True, duration_ms=20_000)
     assert not dst.exists() and _no_leftovers(dst.parent)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("job", ["audio", "hardsub"])
+def test_cancel_stops_ffmpeg_instead_of_waiting(make_media, vn_dir: Path, monkeypatch, job: str) -> None:
+    """TC-31 trên .exe: hủy phải dừng ffmpeg ngay (terminate), không đợi ffmpeg tự chạy hết rồi mới báo đã hủy."""
+    from app.domain.models import Cue
+    from app.infra.subtitles.ass_writer import AssWriter
+
+    stopped: list[int | None] = []
+    real_stop = FfmpegAdapter._stop
+
+    def spy(proc) -> None:  # type: ignore[no-untyped-def]
+        stopped.append(proc.poll())
+        real_stop(proc)
+
+    monkeypatch.setattr(FfmpegAdapter, "_stop", staticmethod(spy))
+    src = make_media("hủy ngay.mp4", seconds=20.0)
+    with pytest.raises(OperationCancelled):
+        if job == "audio":
+            FfmpegAdapter().extract_audio(src, vn_dir / "a.wav", should_cancel=lambda: True, duration_ms=20_000)
+        else:
+            ass = vn_dir / "a.ass"
+            AssWriter().write([Cue(1, 0, 1_500, "x")], ass)
+            FfmpegAdapter().burn_subtitles(src, ass, vn_dir / "o.mp4", should_cancel=lambda: True, duration_ms=20_000)
+    assert stopped == [None]  # được gọi đúng một lần, lúc ffmpeg còn đang chạy

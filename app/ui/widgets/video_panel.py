@@ -116,7 +116,8 @@ class VideoPanel(QWidget):
         self._view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._view.setFrameShape(QGraphicsView.Shape.NoFrame)
-        self._view.setMinimumSize(320, 180)
+        # Tối thiểu thấp để cửa sổ (thêm thanh công cụ, dạng sóng, bảng kiểm tra) vẫn vừa màn hình 1080p ở tỉ lệ 150%.
+        self._view.setMinimumSize(320, 90)
         self._video = QGraphicsVideoItem()
         self._video.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self._scene.addItem(self._video)

@@ -909,7 +909,10 @@ def test_changed_video_same_path_relinks_and_clears_cache(moved) -> None:
     h.answers, h.picks = [True], [original]
     assert w.open_project(h.folder)
     assert "đã thay đổi" in h.asked[0]
-    assert not w.media_offline and not (h.folder / "cache" / "audio.wav").exists()
+    assert not w.media_offline
+    # Âm thanh cũ (100 byte) bị xóa. Luồng dạng sóng (v1.1, B1) có thể đã tách lại audio.wav ngay sau đó: hợp lệ.
+    wav = h.folder / "cache" / "audio.wav"
+    assert not wav.exists() or wav.read_bytes() != b"\x00" * 100
 
 
 # ---------------------------------------------------------------- tải mô hình lần đầu (Vòng 3, E1)
@@ -988,6 +991,40 @@ def test_ctrl_z_in_text_box_undoes_app_command_unless_typing(edited) -> None:
     QTest.keyClicks(ed, "abc")
     QTest.keyClick(ed, Qt.Key.Key_Z, ctrl)
     assert ed.toPlainText() == before and len(_db(w)) == n + 1  # chỉ bỏ chữ vừa gõ
+
+
+def test_ctrl_z_in_time_box_undoes_app_command_unless_typing(edited) -> None:
+    """L10 (TC-17, TC-31 trên .exe): sửa giờ trong ô Kết thúc rồi Enter → Ctrl+Z ngay trong ô đó phải hoàn tác lệnh.
+    Đang gõ dở giờ thì Ctrl+Z chỉ bỏ phần vừa gõ trong ô."""
+    from PySide6.QtTest import QTest
+
+    w = edited.win
+    w.show()
+    w.activateWindow()
+    QApplication.processEvents()
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    box = w.cue_editor.end
+    cue = w.cue_editor.cue
+    assert cue is not None
+    original = cue.end_ms
+    box.setFocus()
+    box.selectAll()
+    QTest.keyClicks(box, format_clock(original + 200))
+    QTest.keyClick(box, Qt.Key.Key_Return)
+    assert _cue_end(w, cue.id) == original + 200
+    box.setFocus()
+    QTest.keyClick(box, Qt.Key.Key_Z, ctrl)
+    assert _cue_end(w, cue.id) == original
+    QTest.keyClick(box, Qt.Key.Key_Y, ctrl)
+    assert _cue_end(w, cue.id) == original + 200
+    shown = box.text()
+    QTest.keyClicks(box, "9")
+    QTest.keyClick(box, Qt.Key.Key_Z, ctrl)
+    assert box.text() == shown and _cue_end(w, cue.id) == original + 200  # chỉ bỏ phần vừa gõ
+
+
+def _cue_end(w, cue_id: int) -> int:
+    return next(c.end_ms for c in _db(w) if c.id == cue_id)
 
 
 # ---------------------------------------------------------------- v1.1 A1: màn hình khởi động, thanh công cụ, chủ đề
@@ -1350,3 +1387,13 @@ def test_waveform_reloaded_when_opening_project(h, tmp_path: Path, vn_dir: Path,
     h.win = w2
     assert w2.open_project(folder)
     wait_until(lambda: w2.video_panel.waveform.has_waveform)
+
+
+def test_issue_dock_does_not_push_window_taller_than_a_1080p_screen(edited) -> None:
+    """TC-32 trên .exe (v1.1): thêm thanh công cụ + dạng sóng làm chiều cao tối thiểu khi mở bảng kiểm tra lên ~800 px
+    logic (≈1000 px thật ở tỉ lệ 125%) → cửa sổ tự cao vượt màn hình, không thu nhỏ được. 1080p ở 150% còn ~690 px."""
+    w = edited.win
+    w.show()
+    w._validation_dock.show()
+    QApplication.processEvents()
+    assert w.minimumSizeHint().height() <= 660
