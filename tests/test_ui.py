@@ -1173,3 +1173,46 @@ def test_replace_current_then_moves_on(h, vn_dir: Path, video: Path) -> None:
     assert len(w.matches) == total - 1
     assert "XYZ" in w.cue_model.cue_at(0).text
     assert w.editor.stack.undoText() == "Thay thế"
+
+
+# ---------------------------------------------------------------- v1.1 A4: nhập SRT/VTT
+
+
+def test_import_subtitles_replaces_undoably_and_validates(h, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    before = [(c.start_ms, c.text) for c in w.cue_model.cues()]
+    asked: list[tuple[int, int]] = []
+    w._ask_import_replace = lambda edited, total: (asked.append((edited, total)), (True, False))[1]  # type: ignore[method-assign]
+    vtt = vn_dir / "phụ đề có sẵn.vtt"
+    vtt.write_text("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nmột\n\n00:00:01.500 --> 00:00:02.500\nchồng lấn\n",
+                   encoding="utf-8")  # fmt: skip
+    assert w.import_subtitles(vtt)
+    assert asked == [(0, len(before))]  # đã có phụ đề → cảnh báo
+    assert [c.text for c in w.cue_model.cues()] == ["một", "chồng lấn"]
+    assert all(c.source.value == "imported" for c in w.cue_model.cues())
+    assert any(i.code == "OVERLAP" for i in w.issues)  # đã chạy kiểm tra ngay
+    assert "Đã nhập 2 dòng" in w._status_label.text()
+    w.undo()
+    assert [(c.start_ms, c.text) for c in w.cue_model.cues()] == before
+
+
+def test_import_cancelled_or_broken_file_changes_nothing(h, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    before = w.cue_model.cues()
+    srt = vn_dir / "ok.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nmột\n", encoding="utf-8")
+    w._ask_import_replace = lambda edited, total: (False, False)  # type: ignore[method-assign]
+    assert not w.import_subtitles(srt) and w.cue_model.cues() == before
+    bad = vn_dir / "hỏng.srt"
+    bad.write_text("1\n00:00:01,000 --> 00:00:02,000\nmột\n\n2\nkhông có giờ\nhai\n", encoding="utf-8")
+    assert not w.import_subtitles(bad)
+    assert h.errors and "Dòng 6" in h.errors[-1] and w.cue_model.cues() == before
+
+
+def test_import_into_empty_project_does_not_ask(h, vn_dir: Path, video: Path) -> None:
+    w = h.win
+    assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+    w._ask_import_replace = lambda edited, total: pytest.fail("không được hỏi")  # type: ignore[method-assign]
+    srt = vn_dir / "ok.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nmột\n", encoding="utf-8")
+    assert w.import_subtitles(srt) and w.cue_model.rowCount() == 1

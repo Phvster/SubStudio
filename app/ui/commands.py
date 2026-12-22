@@ -91,3 +91,7 @@ class FixOverlapsCommand(CueCommand):
 
 class ReplaceAllCommand(CueCommand):
     """"Thay tất cả" (v1.1, A3): mọi dòng bị thay trong MỘT bước hoàn tác."""
+
+
+class ImportCuesCommand(CueCommand):
+    """"Nhập phụ đề" SRT/VTT (v1.1, A4): thay toàn bộ cue trong MỘT bước hoàn tác."""

@@ -144,6 +144,11 @@ class EditingService:
         cue = self._checked(lambda: editing.new_cue_at(at_ms, self._clock(), next_start, media_end_ms))
         return CueChange("Thêm dòng", (), (cue,))
 
+    def plan_import(self, current: Sequence[Cue], imported: Sequence[Cue], source_name: str) -> CueChange:
+        """Nhập phụ đề (v1.1, A4): thay TOÀN BỘ cue hiện có bằng cue nhập (``source=imported``) — một bước hoàn tác.
+        Segment/word của AI vẫn giữ (quy ước 3)."""
+        return CueChange(f"Nhập {len(imported)} dòng từ {source_name}", tuple(current), tuple(imported))
+
     def plan_delete(self, cue: Cue) -> CueChange:
         return CueChange("Xóa dòng", (cue,), ())
 

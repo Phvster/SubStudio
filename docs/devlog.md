@@ -378,3 +378,12 @@
 - "Thay tất cả" = `plan_replace_all` → MỘT `CueChange`/`ReplaceAllCommand` (một bước hoàn tác, một giao dịch); báo số chỗ ở
   thanh trạng thái. Dòng bị thay coi như sửa tay: `source=manual`, tắt cờ ⚠. "Thay" lần đầu chỉ chọn chỗ đầu để xem trước.
 - Lỗi gặp: ví dụ test "an" trong "toàn" — NFC "toàn" chứa "à" dựng sẵn nên không khớp "an" (đúng hành vi). 573 test xanh.
+
+## 2026-12-22 — v1.1 A4: Nhập SRT/VTT (FR-17)
+- Bộ đọc SRT cũ viết lại theo dòng (`SubtitleParseError.line`), thêm bộ đọc WebVTT (bỏ NOTE/STYLE/REGION, định danh, thiết lập
+  vị trí, thẻ `<b>`/`<v …>`, giải mã `&amp; &lt; &gt;`; đọc lại đúng tệp do `VttWriter` ghi). Không phải UTF-8 → thử cp1258.
+- `ImportService.read` → cue `source='imported'`, chuẩn hóa NFC, sắp theo giờ; `EditingService.plan_import` thay TOÀN BỘ cue
+  trong MỘT bước hoàn tác (khác nhận dạng lại: hoàn tác được vì chỉ đụng bảng cue). Đã có phụ đề → hộp cảnh báo cùng kiểu
+  nhận dạng lại (tùy chọn xuất SRT trước); xong chạy kiểm tra lỗi ngay, có lỗi nghiêm trọng thì mở bảng kiểm tra.
+- Lỗi gặp: dòng ngược giờ làm hỏng giao dịch vì bảng `cue` có CHECK `end_ms > start_ms` → bộ đọc từ chối ngay, báo
+  "Dòng N: thời điểm kết thúc phải sau…" (không đổi lược đồ). Phím mới: Ctrl+I. 584 test xanh.

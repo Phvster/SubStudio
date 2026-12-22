@@ -24,6 +24,7 @@ from app.ui.commands import (
     EditTextCommand,
     ExtendTimingCommand,
     FixOverlapsCommand,
+    ImportCuesCommand,
     InsertCueCommand,
     MarkReviewedCommand,
     MergeCuesCommand,
@@ -62,6 +63,9 @@ class EditController(QObject):
 
     def edit_text(self, cue: Cue, text: str, label: str = "Sửa nội dung") -> bool:
         return self._run(lambda svc, ctx: svc.plan_edit_text(cue, text, label), EditTextCommand)
+
+    def import_cues(self, current: Sequence[Cue], imported: Sequence[Cue], source_name: str) -> bool:
+        return self._run(lambda svc, ctx: svc.plan_import(current, imported, source_name), ImportCuesCommand)
 
     def replace_all(self, cues: Sequence[Cue], query: str, replacement: str, options: SearchOptions) -> int:
         """Trả về số chỗ đã thay (0 = không thay gì, không tạo bước hoàn tác)."""

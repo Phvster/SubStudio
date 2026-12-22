@@ -38,6 +38,7 @@ from app.domain.errors import AppError
 from app.domain.models import Cue, SegmentationRules, Severity, ValidationIssue
 from app.domain.search import TextMatch, find_matches, next_match_index, replace_at
 from app.services.container import Services
+from app.services.import_service import IMPORT_FILTER
 from app.services.media_service import MediaStatus
 from app.services.project_service import DB_NAME, ProjectContext
 from app.services.transcription_service import TranscriptionResult, default_model_for
@@ -312,6 +313,7 @@ class MainWindow(QMainWindow):
         self._recent_menu = file_menu.addMenu("Mở &gần đây")
         self._recent_menu.aboutToShow.connect(self._fill_recent_menu)
         file_menu.addSeparator()
+        self._act_import_subs = self._action(file_menu, "&Nhập phụ đề (SRT/VTT)…", self.import_subtitles_dialog, "Ctrl+I")
         self._act_export_srt = self._action(file_menu, "Xuất &SRT…", lambda: self.export_dialog("srt"), "Ctrl+E")
         self._act_export_vtt = self._action(file_menu, "Xuất &VTT…", lambda: self.export_dialog("vtt"), "Ctrl+Shift+E")
         file_menu.addSeparator()
@@ -536,6 +538,7 @@ class MainWindow(QMainWindow):
         self._act_undo.setEnabled(self._editor.stack.canUndo() and not running)
         self._act_redo.setEnabled(self._editor.stack.canRedo() and not running)
         self._act_shift.setEnabled(has_cues and not running)
+        self._act_import_subs.setEnabled(ctx is not None and not running)
         self._act_find.setEnabled(has_cues)
         self._act_replace.setEnabled(has_cues and not running)
         for act in (self._act_next_issue, self._act_prev_issue, self._act_extend_selected, self._act_extend_all,
@@ -1294,6 +1297,52 @@ class MainWindow(QMainWindow):
             dst = self._services.export.backup_path(self._ctx, "srt", datetime.now())
             if self.export("srt", dst, check=False) is None:
                 return False  # không xuất được bản lưu → không thay, tránh mất bản sửa
+        return True
+
+    # ---------------------------------------------------------------- nhập phụ đề SRT/VTT (v1.1, A4 — FR-17)
+
+    def _ask_import_replace(self, edited_count: int, total: int) -> tuple[bool, bool]:
+        """(tiếp tục?, xuất SRT trước?) — tách riêng để test thay thế."""
+        dialog = RetranscribeDialog(edited_count, self, importing=True, total=total)
+        dialog.exec()
+        return dialog.accepted_choice, dialog.backup.isChecked()
+
+    def import_subtitles_dialog(self) -> None:
+        if self._ctx is None or self.is_running:
+            return
+        start = str(self._settings.value("last_subtitle_dir") or self._ctx.exports_dir)
+        path, _ = QFileDialog.getOpenFileName(self, "Nhập phụ đề", start, IMPORT_FILTER)
+        if path:
+            self._settings.setValue("last_subtitle_dir", str(Path(path).parent))
+            self.import_subtitles(Path(path))
+
+    def import_subtitles(self, path: Path) -> bool:
+        """Đọc tệp (hỏng → báo dòng lỗi đầu tiên, không đổi gì) → đã có phụ đề thì cảnh báo → thay toàn bộ (một bước
+        hoàn tác) → chạy kiểm tra lỗi ngay."""
+        if not self._editable():
+            return False
+        self._commit_pending_text()
+        imported: list[list[Cue]] = []
+        if not self._guard(lambda: imported.append(self._services.imports.read(path))):
+            return False
+        current = self._model.cues()
+        if current:
+            edited = sum(c.is_edited for c in current)
+            proceed, backup = self._ask_import_replace(edited, len(current))
+            if not proceed:
+                return False
+            if backup and self._ctx is not None:
+                dst = self._services.export.backup_path(self._ctx, "srt", datetime.now())
+                if self.export("srt", dst, check=False) is None:
+                    return False
+        if not self._editor.import_cues(current, imported[0], path.name):
+            return False
+        issues = self.revalidate_now()
+        s = summarize(issues)
+        self._set_status(f"Đã nhập {len(imported[0])} dòng từ {path.name} · {s.critical} lỗi nghiêm trọng, "
+                         f"{s.warning} cảnh báo (Ctrl+Z để hoàn tác).")  # fmt: skip
+        if s.critical:
+            self._validation_dock.show()
         return True
 
     def start_transcription(self, model_name: str, language: str | None) -> bool:
