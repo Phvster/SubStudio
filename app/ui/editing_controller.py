@@ -14,6 +14,7 @@ from PySide6.QtGui import QUndoStack
 
 from app.domain.errors import AppError
 from app.domain.models import Cue, SegmentationRules
+from app.domain.search import SearchOptions
 from app.services.editing_service import Action, CueChange, EditingService
 from app.services.project_service import ProjectContext
 from app.ui.commands import (
@@ -26,6 +27,7 @@ from app.ui.commands import (
     InsertCueCommand,
     MarkReviewedCommand,
     MergeCuesCommand,
+    ReplaceAllCommand,
     ShiftTimingCommand,
     SplitCueCommand,
 )
@@ -58,8 +60,19 @@ class EditController(QObject):
 
     # ------------------------------------------------------------ thao tác
 
-    def edit_text(self, cue: Cue, text: str) -> bool:
-        return self._run(lambda svc, ctx: svc.plan_edit_text(cue, text), EditTextCommand)
+    def edit_text(self, cue: Cue, text: str, label: str = "Sửa nội dung") -> bool:
+        return self._run(lambda svc, ctx: svc.plan_edit_text(cue, text, label), EditTextCommand)
+
+    def replace_all(self, cues: Sequence[Cue], query: str, replacement: str, options: SearchOptions) -> int:
+        """Trả về số chỗ đã thay (0 = không thay gì, không tạo bước hoàn tác)."""
+        count: list[int] = []
+
+        def plan(svc: EditingService, _ctx: ProjectContext) -> CueChange | None:
+            change, n = svc.plan_replace_all(cues, query, replacement, options)
+            count.append(n if change is not None else 0)
+            return change
+
+        return count[0] if self._run(plan, ReplaceAllCommand) and count else 0
 
     def set_timing(self, cue: Cue, start_ms: int, end_ms: int, nudge: bool = False) -> bool:
         label = "Chỉnh thời gian ±" if nudge else "Sửa thời gian"

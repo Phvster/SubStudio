@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from app.domain.errors import AppError
 from app.domain.models import Cue, SegmentationRules, Severity, ValidationIssue
+from app.domain.search import TextMatch, find_matches, next_match_index, replace_at
 from app.services.container import Services
 from app.services.media_service import MediaStatus
 from app.services.project_service import DB_NAME, ProjectContext
@@ -64,6 +65,7 @@ from app.ui.theme import (
     system_prefers_dark,
 )
 from app.ui.widgets.cue_editor import CueEditorPanel
+from app.ui.widgets.find_bar import FindReplaceBar
 from app.ui.widgets.validation_panel import ValidationPanel
 from app.ui.widgets.video_panel import VideoPanel
 from app.ui.widgets.welcome_panel import WelcomePanel
@@ -123,6 +125,9 @@ class MainWindow(QMainWindow):
         self._media_offline = False  # "Mở không có video" (Vòng 3, C1): chỉ xem/sửa chữ, tắt trình phát + nhận dạng
         self._issues: list[ValidationIssue] = []
         self._validation_panel = ValidationPanel()
+        self._find_bar = FindReplaceBar()
+        self._matches: list[TextMatch] = []
+        self._match_index: int | None = None
         # Kiểm tra lại tự động sau mỗi thay đổi, gom các thay đổi liên tiếp (debounce) — Vòng 3, B2.
         self._validate_timer = QTimer(self)
         self._validate_timer.setSingleShot(True)
@@ -181,6 +186,7 @@ class MainWindow(QMainWindow):
         table_layout = QVBoxLayout(table_box)
         table_layout.setContentsMargins(0, 0, 0, 0)
         table_layout.setSpacing(4)
+        table_layout.addWidget(self._find_bar)
         table_layout.addWidget(self._table, 1)
         table_layout.addWidget(self._summary_label)
         self._hsplit = QSplitter(Qt.Orientation.Horizontal)
@@ -317,6 +323,16 @@ class MainWindow(QMainWindow):
         self._act_redo.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
         edit_menu.addSeparator()
         self._act_shift = self._action(edit_menu, "&Dịch thời gian…", self.shift_timing_dialog)
+        edit_menu.addSeparator()
+        self._act_find = self._action(edit_menu, "&Tìm…", lambda: self.open_find(False), QKeySequence.StandardKey.Find)
+        self._act_replace = self._action(edit_menu, "Tìm và &thay thế…", lambda: self.open_find(True), "Ctrl+H")
+        self._act_find.setShortcut("Ctrl+F")
+        fb = self._find_bar
+        fb.searchChanged.connect(self._on_search_changed)
+        fb.nextRequested.connect(lambda: self.find_next(True))
+        fb.previousRequested.connect(lambda: self.find_next(False))
+        fb.replaceRequested.connect(self.replace_current)
+        fb.replaceAllRequested.connect(self.replace_all)
         stack = self._editor.stack
         # Nối vào phương thức (không dùng lambda) để Qt tự ngắt khi cửa sổ bị hủy.
         stack.undoTextChanged.connect(self._on_undo_text)
@@ -520,6 +536,8 @@ class MainWindow(QMainWindow):
         self._act_undo.setEnabled(self._editor.stack.canUndo() and not running)
         self._act_redo.setEnabled(self._editor.stack.canRedo() and not running)
         self._act_shift.setEnabled(has_cues and not running)
+        self._act_find.setEnabled(has_cues)
+        self._act_replace.setEnabled(has_cues and not running)
         for act in (self._act_next_issue, self._act_prev_issue, self._act_extend_selected, self._act_extend_all,
                     self._act_fix_overlaps):  # fmt: skip
             act.setEnabled(has_cues and not running)
@@ -614,6 +632,8 @@ class MainWindow(QMainWindow):
             self._syncing_selection = False
         self._bind_editor()
         self._refresh()
+        if not self._find_bar.isHidden():
+            self._update_matches()
 
     # ================================================================ trình phát ↔ bảng
 
@@ -770,6 +790,88 @@ class MainWindow(QMainWindow):
         self._commit_pending_text()
         cues = self.selected_cues() if only_selected else self._model.cues()
         return self._editor.shift(cues, delta_ms)
+
+    # ================================================================ tìm và thay thế (v1.1, A3 — FR-18)
+
+    @property
+    def find_bar(self) -> FindReplaceBar:
+        return self._find_bar
+
+    @property
+    def matches(self) -> list[TextMatch]:
+        return list(self._matches)
+
+    def open_find(self, replace: bool) -> None:
+        if self._ctx is None or self._model.rowCount() == 0:
+            return
+        selected = self._cue_editor.text.textCursor().selectedText() if self._cue_editor.text.hasFocus() else ""
+        self._find_bar.open(replace and not self.is_running, selected if "\u2029" not in selected else "")
+        self._update_matches()
+
+    def _on_search_changed(self) -> None:
+        self._match_index = None
+        self._update_matches()
+
+    def _update_matches(self) -> None:
+        fb = self._find_bar
+        self._matches = find_matches(self._model.cues(), fb.query, fb.options)
+        if self._match_index is not None and self._match_index >= len(self._matches):
+            self._match_index = len(self._matches) - 1 if self._matches else None
+        fb.set_count(self._match_index, len(self._matches))
+        fb.set_replace_enabled(not self.is_running)
+
+    def find_next(self, forward: bool = True) -> TextMatch | None:
+        self._commit_pending_text()
+        self._update_matches()
+        index = next_match_index(len(self._matches), self._match_index, forward)
+        if index is None:
+            return None
+        self._show_match(index)
+        return self._matches[index]
+
+    def _show_match(self, index: int) -> None:
+        self._match_index = index
+        match = self._matches[index]
+        self.go_to_cue(match.cue_id)
+        self._bind_editor()
+        self._cue_editor.highlight(match.start, match.end)
+        self._find_bar.set_count(index, len(self._matches))
+
+    def replace_current(self) -> bool:
+        """Thay chỗ đang chọn (chưa chọn → tới chỗ đầu tiên trước), rồi tới chỗ kế tiếp."""
+        if not self._editable() or not self._find_bar.query:
+            return False
+        self._commit_pending_text()
+        self._update_matches()
+        if self._match_index is None:
+            self.find_next(True)  # lần bấm đầu: chỉ chọn chỗ đầu tiên để người dùng xem trước khi thay
+            return False
+        index = self._match_index
+        match = self._matches[index]
+        row = self._model.row_of_id(match.cue_id)
+        if row is None:
+            return False
+        cue = self._model.cue_at(row)
+        if not self._editor.edit_text(cue, replace_at(cue.text, match.start, match.end, self._find_bar.replacement),
+                                      "Thay thế"):  # fmt: skip
+            return False
+        self._update_matches()  # chỗ vừa thay biến mất khỏi danh sách → cùng chỉ số là chỗ kế tiếp
+        if self._matches:
+            self._show_match(min(index, len(self._matches) - 1))
+        return True
+
+    def replace_all(self) -> int:
+        if not self._editable() or not self._find_bar.query:
+            return 0
+        self._commit_pending_text()
+        fb = self._find_bar
+        n = self._editor.replace_all(self._model.cues(), fb.query, fb.replacement, fb.options)
+        self._match_index = None
+        self._update_matches()
+        message = f"Đã thay {n} chỗ." if n else "Không có chỗ nào để thay."
+        fb.count_label.setText(message)
+        self._set_status(message + (" Ctrl+Z để hoàn tác cả lần thay." if n else ""))
+        return n
 
     def _set_status(self, text: str) -> None:
         self._status_label.setText(text)

@@ -1116,3 +1116,60 @@ def test_apply_settings_saves_models_vad_and_theme(h, vn_dir: Path, video: Path)
     assert w.apply_settings(replace(w.current_settings(), theme=ThemeMode.DARK))
     assert h.settings.value("ui/theme") == "dark"
     w.apply_theme_mode(ThemeMode.LIGHT)
+
+
+# ---------------------------------------------------------------- v1.1 A3: tìm và thay thế
+
+
+def _with_cues(h, vn_dir: Path, video: Path) -> MainWindow:
+    w = h.win
+    assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+    assert w.start_transcription("small", None)
+    wait_until(lambda: not w.is_running)
+    return w
+
+
+def test_find_navigates_and_highlights(h, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    word = w.cue_model.cue_at(1).text.split()[0]
+    w.open_find(False)
+    assert not w.find_bar.isHidden() and w.find_bar.replace_edit.isHidden()
+    w.find_bar.find_edit.setText(word)
+    total = len(w.matches)
+    assert total >= 1 and w.find_bar.count_label.text() == f"{total} kết quả"
+    m = w.find_next(True)
+    assert w.current_cue().id == m.cue_id
+    assert w.cue_editor.text.textCursor().selectedText() == w.current_cue().text[m.start:m.end]
+    assert w.find_bar.count_label.text() == f"1/{total}"
+    w.find_bar.find_edit.setText("không-có-chữ-này")
+    assert w.matches == [] and w.find_bar.count_label.text() == "Không tìm thấy"
+
+
+def test_replace_all_is_one_undo_step(h, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    before = [c.text for c in w.cue_model.cues()]
+    w.open_find(True)
+    assert not w.find_bar.replace_edit.isHidden()
+    w.find_bar.find_edit.setText(" ")  # mọi khoảng trắng giữa các từ
+    w.find_bar.replace_edit.setText(" · ")
+    expected = sum(t.count(" ") for t in before)
+    depth = w.editor.stack.count()
+    assert w.replace_all() == expected
+    assert w.editor.stack.count() == depth + 1
+    assert "Đã thay" in w._status_label.text() and str(expected) in w._status_label.text()
+    assert all(c.source.value == "manual" for c in w.cue_model.cues() if " · " in c.text)
+    w.undo()
+    assert [c.text for c in w.cue_model.cues()] == before
+
+
+def test_replace_current_then_moves_on(h, vn_dir: Path, video: Path) -> None:
+    w = _with_cues(h, vn_dir, video)
+    w.open_find(True)
+    w.find_bar.find_edit.setText(w.cue_model.cue_at(0).text.split()[0])
+    total = len(w.matches)
+    w.find_bar.replace_edit.setText("XYZ")
+    assert not w.replace_current()  # lần đầu: chỉ chọn chỗ đầu tiên
+    assert w.replace_current()
+    assert len(w.matches) == total - 1
+    assert "XYZ" in w.cue_model.cue_at(0).text
+    assert w.editor.stack.undoText() == "Thay thế"

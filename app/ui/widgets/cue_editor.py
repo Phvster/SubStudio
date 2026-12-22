@@ -9,7 +9,7 @@ Chỉ hiển thị và phát yêu cầu (Signal); MainWindow thực hiện qua `
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut
+from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut, QTextCursor
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -237,6 +237,14 @@ class CueEditorPanel(QWidget):
             return
         if self._check(start, end):
             self.timingRequested.emit(start, end, False)
+
+    def highlight(self, start: int, end: int) -> None:
+        """Bôi đen đoạn [start, end) trong ô nội dung (kết quả tìm kiếm, v1.1 A3)."""
+        cursor = self.text.textCursor()
+        cursor.setPosition(min(start, len(self.text.toPlainText())))
+        cursor.setPosition(min(end, len(self.text.toPlainText())), QTextCursor.MoveMode.KeepAnchor)
+        self.text.setTextCursor(cursor)
+        self.text.ensureCursorVisible()
 
     def _check(self, start: int, end: int) -> bool:
         """Chặn ngay start >= end (quy định C4); chồng lấn chỉ cảnh báo ở cửa sổ chính."""

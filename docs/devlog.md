@@ -369,4 +369,12 @@
 - VAD truyền xuống `IAsrEngine.transcribe(vad_filter=…)`; chỉ gửi `vad_filter=False` khi tắt; ghi vào `transcription_run.params`.
 - Quy tắc: `app/domain/rules.py` kiểm tra đúng 7 ràng buộc CHECK của bảng `project`, báo tiếng Việt; nút Lưu bị khóa khi sai.
   `ProjectService.update_rules` chỉ UPDATE cột có sẵn (lược đồ vẫn v3), không chia lại cue; cửa sổ nạp lại CPS và chạy kiểm tra ngay.
-- Lỗi gặp: QComboBox trả `ThemeMode` (StrEnum) về dạng `str` → phải đổi lại `ThemeMode(...)`. 567 test xanh.
+- Lỗi gặp: QComboBox trả `ThemeMode` (StrEnum) về dạng `str` → phải đổi lại `ThemeMode(...)`. 564 test xanh.
+
+## 2026-12-22 — v1.1 A3: Tìm và thay thế (FR-18)
+- `app/domain/search.py` (thuần): so khớp trên NFC (chuỗi tìm dạng NFD vẫn khớp), mặc định không phân biệt hoa thường
+  (cả "Đ"/"đ"), "khớp nguyên từ" = `(?<!\w)…(?!\w)` Unicode; chuỗi thay là chữ thường (không hiểu `\1`).
+- Thanh tìm nằm trên bảng phụ đề (vẫn vùng ② của Hình 4.14): Ctrl+F tìm, Ctrl+H thay, Enter/Shift+Enter sau/trước, Esc đóng.
+- "Thay tất cả" = `plan_replace_all` → MỘT `CueChange`/`ReplaceAllCommand` (một bước hoàn tác, một giao dịch); báo số chỗ ở
+  thanh trạng thái. Dòng bị thay coi như sửa tay: `source=manual`, tắt cờ ⚠. "Thay" lần đầu chỉ chọn chỗ đầu để xem trước.
+- Lỗi gặp: ví dụ test "an" trong "toàn" — NFC "toàn" chứa "à" dựng sẵn nên không khớp "an" (đúng hành vi). 573 test xanh.

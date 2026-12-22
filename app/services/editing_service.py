@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TypeVar
 
-from app.domain import editing
+from app.domain import editing, search
 from app.domain.editing import EditError
 from app.domain.errors import AppError
 from app.domain.models import Cue, CueSource, SegmentationRules
@@ -81,11 +81,34 @@ class EditingService:
 
     # ------------------------------------------------------------ lập thay đổi (chưa lưu)
 
-    def plan_edit_text(self, cue: Cue, text: str) -> CueChange | None:
+    def plan_edit_text(self, cue: Cue, text: str, label: str = "Sửa nội dung") -> CueChange | None:
         edited = editing.edit_text(cue, text, self._clock())
         if edited.text == cue.text:
             return None  # chữ không đổi → không tính là sửa, không tạo bước hoàn tác rỗng
-        return CueChange("Sửa nội dung", (cue,), (edited,))
+        return CueChange(label, (cue,), (edited,))
+
+    def plan_replace_all(
+        self, cues: Sequence[Cue], query: str, replacement: str, options: search.SearchOptions
+    ) -> tuple[CueChange | None, int]:
+        """"Thay tất cả" (v1.1, A3) = MỘT thay đổi (một bước hoàn tác). Trả về (thay đổi, số chỗ đã thay).
+
+        Như sửa tay: dòng bị thay chuyển ``source=manual``, tắt cờ ⚠ (quyết định 3, 4 Vòng 2)."""
+        now = self._clock()
+        before: list[Cue] = []
+        after: list[Cue] = []
+        total = 0
+        for cue in cues:
+            new_text, n = search.replace_all_in_text(cue.text, query, replacement, options)
+            if n == 0:
+                continue
+            edited = editing.edit_text(cue, new_text, now)
+            total += n
+            if edited.text != cue.text:
+                before.append(cue)
+                after.append(edited)
+        if not after:
+            return None, total
+        return CueChange(f"Thay tất cả ({total} chỗ)", tuple(before), tuple(after)), total
 
     def plan_timing(self, cue: Cue, start_ms: int, end_ms: int, label: str = "Sửa thời gian") -> CueChange | None:
         if (start_ms, end_ms) == (cue.start_ms, cue.end_ms):

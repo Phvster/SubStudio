@@ -87,3 +87,7 @@ class ExtendTimingCommand(CueCommand):
 
 class FixOverlapsCommand(CueCommand):
     """"Sửa chồng lấn" (Vòng 3, B2)."""
+
+
+class ReplaceAllCommand(CueCommand):
+    """"Thay tất cả" (v1.1, A3): mọi dòng bị thay trong MỘT bước hoàn tác."""
