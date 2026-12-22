@@ -73,6 +73,7 @@ class TranscriptionService:
         on_progress: ProgressCallback | None = None,
         should_cancel: CancelCheck | None = None,
         hint_mode: HintMode = HintMode.BOTH,
+        vad_filter: bool = True,
     ) -> TranscriptionResult:
         """Tạo phụ đề cho video của dự án. ``language=None`` = tự nhận diện.
 
@@ -87,6 +88,7 @@ class TranscriptionService:
         media = self._media.require_media(ctx)  # trước khi ghi run: video thiếu thì không có gì để ghi
 
         run = self._engine_run_record(model_name, language)
+        run.params["vad_filter"] = vad_filter
         ctx.repo.start_run(run)
         t_start = self._timer()
         timings: dict[str, int] = {}
@@ -126,7 +128,7 @@ class TranscriptionService:
                 logger.warning("Từ điển quá dài, bỏ %d mục cuối: %s", len(hints.dropped_terms), hints.dropped_terms)
             segments, info = self._engine.transcribe(
                 audio, language, on_segment=on_segment, should_cancel=cancelled, model_name=model_name,
-                initial_prompt=hints.initial_prompt, hotwords=hints.hotwords,
+                initial_prompt=hints.initial_prompt, hotwords=hints.hotwords, vad_filter=vad_filter,
             )  # fmt: skip
             timings["asr"] = self._timer() - t
             if cancelled():
@@ -140,7 +142,7 @@ class TranscriptionService:
             # 5. Lưu trong một giao dịch.
             report(1.0, "Đang lưu kết quả…")
             run.language = info.language
-            run.params = {**info.params, "language_requested": language,
+            run.params = {**info.params, "vad_filter": vad_filter, "language_requested": language,
                           "language_probability": info.language_probability,
                           "vocabulary_mode": str(hint_mode), "vocabulary_terms": list(hints.used_terms)}  # fmt: skip
             run.finished_at = self._clock()

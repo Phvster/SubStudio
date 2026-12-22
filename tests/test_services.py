@@ -485,3 +485,32 @@ def test_huggingface_telemetry_disabled() -> None:
             "print(c.HF_HUB_DISABLE_TELEMETRY)")  # fmt: skip
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "True"
+
+
+# ---------- v1.1 A2: quy tắc phụ đề, VAD ----------
+
+
+def test_update_rules_persists_without_touching_cues(env) -> None:
+    from app.domain.rules import build_rules
+
+    ctx, projects = env["ctx"], env["projects"]
+    _service(env, FakeAsrEngine(make_segments(3))).run(ctx, "small", None)
+    cues_before = ctx.repo.list_cues()
+    rules = build_rules(max_chars_per_line=37, max_lines=2, min_duration_ms=1000, max_duration_ms=6000, max_cps=15.0,
+                        min_gap_ms=120, pause_ms=400)  # fmt: skip
+    saved = projects.update_rules(ctx, rules)
+    reopened = projects.open_project(ctx.folder)
+    try:
+        assert reopened.project.rules == rules
+        assert reopened.repo.list_cues() == cues_before  # không chia lại dòng phụ đề
+    finally:
+        reopened.close()
+    assert ctx.project.updated_at == saved.updated_at == env["clock"].t
+
+
+def test_vad_flag_reaches_engine_and_run_params(env) -> None:
+    engine = FakeAsrEngine(make_segments(2))
+    result = _service(env, engine).run(env["ctx"], "small", None, vad_filter=False)
+    assert engine.transcribe_calls[-1]["vad_filter"] is False
+    assert result.run.params["vad_filter"] is False
+    assert env["ctx"].repo.list_runs()[-1].params["vad_filter"] is False

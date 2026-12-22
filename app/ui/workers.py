@@ -27,13 +27,15 @@ class TranscriptionWorker(QObject):
     done = Signal()  # luôn phát cuối cùng, sau một trong ba tín hiệu trên
 
     def __init__(
-        self, service: TranscriptionService, ctx: ProjectContext, model_name: str, language: str | None
+        self, service: TranscriptionService, ctx: ProjectContext, model_name: str, language: str | None,
+        vad_filter: bool = True,
     ) -> None:
         super().__init__()
         self._service = service
         self._ctx = ctx
         self._model_name = model_name
         self._language = language
+        self._vad_filter = vad_filter
         self._cancel = threading.Event()
 
     def cancel(self) -> None:
@@ -52,6 +54,7 @@ class TranscriptionWorker(QObject):
                 self._language,
                 on_progress=self.progress.emit,  # Signal xuyên luồng: Qt tự xếp hàng sang luồng giao diện
                 should_cancel=self._cancel.is_set,
+                vad_filter=self._vad_filter,
             )
         except OperationCancelled:
             self.cancelled.emit()

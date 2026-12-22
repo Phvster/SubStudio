@@ -109,6 +109,21 @@ class ProjectService:
         logger.info("Đã mở dự án %s", folder)
         return ProjectContext(folder, repo)
 
+    def update_rules(self, ctx: ProjectContext, rules: SegmentationRules) -> Project:
+        """Lưu quy tắc phụ đề của dự án (v1.1, A2). KHÔNG chia lại cue: quy tắc mới dùng cho kiểm tra lỗi ngay và cho
+        lần nhận dạng sau."""
+        project = ctx.project
+        if project.rules == rules:
+            return project
+        project.rules = rules
+        project.updated_at = self._clock()
+        try:
+            ctx.repo.update_project(project)
+        except Exception as exc:
+            raise AppError("Không lưu được quy tắc phụ đề.", detail=repr(exc)) from exc
+        logger.info("Đã đổi quy tắc phụ đề: %s", rules)
+        return project
+
     def summarize(self, folder: Path) -> ProjectSummary | None:
         """Tóm tắt cho màn hình khởi động (v1.1); không mở dự án, không ghi gì vào tệp."""
         return read_summary(Path(folder) / DB_NAME)

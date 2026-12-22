@@ -75,8 +75,9 @@ class IAsrEngine(Protocol):
         model_name: str = DEFAULT_MODEL,
         initial_prompt: str | None = None,
         hotwords: str | None = None,
+        vad_filter: bool = True,
     ) -> tuple[list[Segment], AsrInfo]:
-        """Nhận dạng toàn bộ tệp. ``language=None`` = tự nhận diện.
+        """Nhận dạng toàn bộ tệp. ``language=None`` = tự nhận diện. ``vad_filter``: lọc đoạn không có tiếng nói (mặc định bật).
 
         Kiểm tra ``should_cancel`` sau mỗi segment; nếu hủy thì ném ``OperationCancelled``.
         """

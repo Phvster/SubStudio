@@ -43,6 +43,7 @@ from app.services.transcription_service import TranscriptionResult, default_mode
 from app.services.validation import CODE_LABELS, issues_by_cue, next_issue_row, summarize
 from app.ui.dialogs.new_project_dialog import VIDEO_FILTER, NewProjectDialog
 from app.ui.dialogs.retranscribe_dialog import RetranscribeDialog
+from app.ui.dialogs.settings_dialog import MODEL_LANGUAGES, SettingsDialog, SettingsValues
 from app.ui.dialogs.vocabulary_dialog import VocabularyDialog
 from app.ui.dialogs.transcribe_dialog import TranscribeDialog
 from app.ui.formatting import MODEL_CHOICES, format_decimal, media_summary
@@ -69,6 +70,18 @@ from app.ui.widgets.welcome_panel import WelcomePanel
 from app.ui.workers import DownloadWorker, TranscriptionWorker
 
 logger = logging.getLogger(__name__)
+
+
+VAD_KEY = "asr/vad_filter"
+
+
+def _as_bool(value: object, default: bool) -> bool:
+    """QSettings .ini trả chuỗi "true"/"false"; registry trả bool."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        return value.strip().lower() not in ("false", "0", "no", "")
+    return bool(value)
 
 
 def _model_key(language: str | None) -> str:
@@ -330,6 +343,8 @@ class MainWindow(QMainWindow):
         self._act_relink = self._action(project_menu, "&Liên kết lại video…", self.relink_video_dialog)
 
         settings_menu = self.menuBar().addMenu("&Cài đặt")
+        self._act_settings = self._action(settings_menu, "&Cài đặt…", self.settings_dialog, "Ctrl+,")
+        settings_menu.addSeparator()
         self._act_models_dir = self._action(settings_menu, "Thư mục mô hình…", self.choose_models_dir_dialog)
         theme_menu = settings_menu.addMenu("&Chủ đề")
         self._theme_group = QActionGroup(self)
@@ -498,6 +513,7 @@ class MainWindow(QMainWindow):
         self._act_new.setEnabled(not running)
         self._act_open.setEnabled(not running)
         self._act_models_dir.setEnabled(not running)
+        self._act_settings.setEnabled(not running)
         self._pages.setCurrentIndex(0 if ctx is None else 1)
         self._act_vocabulary.setEnabled(ctx is not None and not running)
         self._act_relink.setEnabled(ctx is not None and media is not None and self._media_offline and not running)
@@ -1182,7 +1198,7 @@ class MainWindow(QMainWindow):
         if self._ctx is None or self.is_running or self._media_offline:
             return False
         thread = QThread(self)
-        worker = TranscriptionWorker(self._services.transcription, self._ctx, model_name, language)
+        worker = TranscriptionWorker(self._services.transcription, self._ctx, model_name, language, self.vad_filter)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.progress.connect(self._on_progress)
@@ -1201,7 +1217,7 @@ class MainWindow(QMainWindow):
         self._cancel_btn.show()
         self._set_status("Đang chuẩn bị…")
         self._refresh()
-        logger.info("Bắt đầu tạo phụ đề: model=%s, language=%s", model_name, language)
+        logger.info("Bắt đầu tạo phụ đề: model=%s, language=%s, vad=%s", model_name, language, self.vad_filter)
         thread.start()
         return True
 
@@ -1300,6 +1316,53 @@ class MainWindow(QMainWindow):
         self._settings.setValue("models_dir", str(folder))
         self._services = self._factory(folder)  # engine mới dùng thư mục mới
         self._set_status(f"Thư mục mô hình: {folder}")
+
+    # ---------------------------------------------------------------- hộp thoại Cài đặt (v1.1, A2)
+
+    @property
+    def vad_filter(self) -> bool:
+        return _as_bool(self._settings.value(VAD_KEY), True)
+
+    def current_settings(self) -> SettingsValues:
+        return SettingsValues(
+            theme=self.theme_mode,
+            models_dir=self.models_dir,
+            models={key: self.model_for_language(None if key == "auto" else key) for key, _ in MODEL_LANGUAGES},
+            vad_filter=self.vad_filter,
+            rules=self._ctx.project.rules if self._ctx is not None else None,
+        )
+
+    def settings_dialog(self) -> None:
+        if self.is_running:
+            return
+        self._commit_pending_text()
+        dialog = SettingsDialog(self.current_settings(), self._ctx.project.name if self._ctx else None, self)
+        if dialog.exec() == SettingsDialog.DialogCode.Accepted:
+            self.apply_settings(dialog.values())
+
+    def apply_settings(self, values: SettingsValues) -> bool:
+        """Lưu cài đặt; quy tắc mới → lưu vào dự án, nạp lại CPS và chạy lại kiểm tra lỗi ngay (không chia lại dòng)."""
+        if self.is_running:
+            return False
+        if values.theme is not self.theme_mode:
+            self.apply_theme_mode(values.theme)
+        if values.models_dir != self.models_dir:
+            self.set_models_dir(values.models_dir)
+        for key, name in values.models.items():
+            self._settings.setValue(_model_key(None if key == "auto" else key), name)
+        self._settings.setValue(VAD_KEY, values.vad_filter)
+        self._settings.sync()
+        if values.rules is not None and self._ctx is not None and values.rules != self._ctx.project.rules:
+            ctx, rules = self._ctx, values.rules
+            if not self._guard(lambda: self._services.projects.update_rules(ctx, rules)):
+                return False
+            self._load_cues()
+            self.revalidate_now()
+            s = summarize(self._issues)
+            self._set_status(f"Đã lưu quy tắc phụ đề · kiểm tra lại: {s.critical} lỗi nghiêm trọng, {s.warning} cảnh báo.")
+        else:
+            self._set_status("Đã lưu cài đặt.")
+        return True
 
     # ================================================================ đóng cửa sổ
 

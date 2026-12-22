@@ -362,3 +362,11 @@
 - Màn hình khởi động: thẻ dự án gần đây đọc `project.db` ở chế độ chỉ đọc (`read_summary`, URI `mode=ro`) → không nâng cấp/không sửa dự án.
 - Lỗi gặp: QSS đổi cỡ chữ sau khi đã tính độ rộng cột → cột giờ bị cắt; sửa bằng `_fit_columns()` gọi lại sau mỗi lần đổi chủ đề.
   Ảnh duyệt: `scripts/chup_giao_dien.py` (dự án mẫu ở thư mục tạm, QSettings .ini riêng). 548 test xanh.
+
+## 2026-12-22 — v1.1 A2: hộp thoại Cài đặt (FR-05, FR-20)
+- `SettingsDialog` 3 thẻ: Chung (chủ đề, thư mục mô hình, mô hình mặc định vi/en/auto = khóa cũ `last_model/<…>`),
+  Nhận dạng (VAD, QSettings `asr/vad_filter`, mặc định bật → số đo C5 không đổi), Quy tắc phụ đề của dự án đang mở.
+- VAD truyền xuống `IAsrEngine.transcribe(vad_filter=…)`; chỉ gửi `vad_filter=False` khi tắt; ghi vào `transcription_run.params`.
+- Quy tắc: `app/domain/rules.py` kiểm tra đúng 7 ràng buộc CHECK của bảng `project`, báo tiếng Việt; nút Lưu bị khóa khi sai.
+  `ProjectService.update_rules` chỉ UPDATE cột có sẵn (lược đồ vẫn v3), không chia lại cue; cửa sổ nạp lại CPS và chạy kiểm tra ngay.
+- Lỗi gặp: QComboBox trả `ThemeMode` (StrEnum) về dạng `str` → phải đổi lại `ThemeMode(...)`. 567 test xanh.

@@ -174,7 +174,7 @@ class _ScriptedService:
     def __init__(self, outcome: BaseException | str) -> None:
         self.outcome = outcome
 
-    def run(self, ctx, model, language, on_progress=None, should_cancel=None):
+    def run(self, ctx, model, language, on_progress=None, should_cancel=None, vad_filter=True):
         on_progress(None, "Đang nạp mô hình…")
         on_progress(0.5, "Đang nhận dạng…")
         if isinstance(self.outcome, BaseException):
@@ -1049,3 +1049,70 @@ def test_theme_switch_saves_setting_and_recolors(h, qapp) -> None:
     finally:
         w.apply_theme_mode(ThemeMode.LIGHT)
     assert current_theme() is LIGHT
+
+
+# ---------------------------------------------------------------- v1.1 A2: hộp thoại Cài đặt
+
+
+def test_settings_dialog_validates_rules_and_resets_netflix(qapp) -> None:
+    from app.domain.models import SegmentationRules
+    from app.ui.dialogs.settings_dialog import SettingsDialog, SettingsValues
+    from app.ui.theme import ThemeMode
+
+    d = SettingsDialog(SettingsValues(ThemeMode.SYSTEM, Path("m"), {"vi": "large-v3-turbo"}, True,
+                                      SegmentationRules(max_cps=20.0)), "Dự án A")  # fmt: skip
+    ok_btn = d.buttons.buttons()[0]
+    d.rule_inputs["max_duration_ms"].setValue(500)  # ≤ thời lượng tối thiểu 833
+    assert d.problems() == ["Thời lượng tối đa phải lớn hơn thời lượng tối thiểu."]
+    assert not ok_btn.isEnabled() and not d.problems_label.isHidden()
+    d.reset_netflix()
+    assert d.problems() == [] and ok_btn.isEnabled()
+    v = d.values()
+    assert v.rules == SegmentationRules() and v.models["vi"] == "large-v3-turbo" and v.vad_filter
+
+
+def test_settings_dialog_without_project_disables_rules(qapp) -> None:
+    from app.ui.dialogs.settings_dialog import SettingsDialog, SettingsValues
+    from app.ui.theme import ThemeMode
+
+    d = SettingsDialog(SettingsValues(ThemeMode.DARK, Path("m"), {}, False, None))
+    assert not d.netflix_btn.isEnabled() and d.problems() == []
+    v = d.values()
+    assert v.rules is None and v.theme is ThemeMode.DARK and not v.vad_filter
+
+
+def test_apply_settings_rules_revalidate_now(h, vn_dir: Path, video: Path) -> None:
+    from dataclasses import replace
+
+    w = h.win
+    assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+    assert w.start_transcription("small", None)
+    wait_until(lambda: not w.is_running)
+    w.revalidate_now()
+    before = w.current_settings()
+    strict = replace(before.rules, max_cps=1.0)  # mọi dòng đều "đọc quá nhanh"
+    cues_before = w.cue_model.cues()
+    assert w.apply_settings(replace(before, rules=strict))
+    assert w.context.project.rules.max_cps == 1.0 and w.cue_model.max_cps == 1.0
+    assert sum(i.code == "CPS_TOO_HIGH" for i in w.issues) == len(cues_before)  # kiểm tra lại ngay, không cần chờ
+    assert w.cue_model.cues() == cues_before  # không chia lại dòng
+    assert "Đã lưu quy tắc" in w._status_label.text()
+
+
+def test_apply_settings_saves_models_vad_and_theme(h, vn_dir: Path, video: Path) -> None:
+    from dataclasses import replace
+
+    from app.ui.theme import ThemeMode
+
+    w = h.win
+    values = replace(w.current_settings(), models={"vi": "medium", "en": "base", "auto": "tiny"}, vad_filter=False)
+    assert w.apply_settings(values)
+    assert w.model_for_language("vi") == "medium" and w.model_for_language(None) == "tiny"
+    assert w.vad_filter is False
+    assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+    assert w.start_transcription("small", None)
+    wait_until(lambda: not w.is_running)
+    assert h.engine.transcribe_calls[-1]["vad_filter"] is False
+    assert w.apply_settings(replace(w.current_settings(), theme=ThemeMode.DARK))
+    assert h.settings.value("ui/theme") == "dark"
+    w.apply_theme_mode(ThemeMode.LIGHT)

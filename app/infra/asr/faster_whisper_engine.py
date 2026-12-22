@@ -277,6 +277,7 @@ class FasterWhisperEngine:
         model_name: str = DEFAULT_MODEL,
         initial_prompt: str | None = None,
         hotwords: str | None = None,
+        vad_filter: bool = True,
     ) -> tuple[list[Segment], AsrInfo]:
         """``initial_prompt``/``hotwords``: gợi ý từ vựng (từ điển dự án) cho bộ giải mã; None = không dùng."""
         audio_path = Path(audio_path)
@@ -288,7 +289,7 @@ class FasterWhisperEngine:
 
         model = self._models[(model_name, COMPUTE_TYPE)]
         audio = read_wav_16k_mono(audio_path)
-        extra: dict[str, Any] = {}
+        extra: dict[str, Any] = {} if vad_filter else {"vad_filter": False}  # v1.1: tắt được ở Cài đặt
         if initial_prompt:
             extra["initial_prompt"] = initial_prompt
         if hotwords:
@@ -299,9 +300,8 @@ class FasterWhisperEngine:
                 audio,
                 language=language,
                 beam_size=BEAM_SIZE,
-                vad_filter=True,
                 word_timestamps=True,
-                **extra,
+                **{"vad_filter": True, **extra},
             )
         except Exception as exc:
             logger.exception("faster-whisper lỗi khi bắt đầu nhận dạng %s", audio_path)

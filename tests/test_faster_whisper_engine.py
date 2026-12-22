@@ -278,3 +278,13 @@ def test_real_tiny_model_on_english_sample(tmp_path: Path) -> None:
     assert segments and all(s.text for s in segments)
     assert all(s.start_ms <= s.end_ms for s in segments)
     assert sum(len(s.words) for s in segments) > 5
+
+
+def test_transcribe_can_disable_vad(tmp_path: Path, wav: Path) -> None:
+    """v1.1 A2: tắt VAD ở Cài đặt → gửi vad_filter=False và ghi vào params."""
+    model = FakeModel(SEGS, language="vi", duration=10.0)
+    engine = FasterWhisperEngine(tmp_path, model_factory=FakeFactory(model))
+    _, info = engine.transcribe(wav, "vi", vad_filter=False)
+    assert model.calls[0]["vad_filter"] is False and info.params["vad_filter"] is False
+    engine.transcribe(wav, "vi")
+    assert model.calls[1]["vad_filter"] is True

@@ -113,9 +113,10 @@ class FakeAsrEngine:
         self.loaded.append(model_name)
 
     def transcribe(self, audio_path, language, on_segment=None, should_cancel=None, *, model_name="small",
-                   initial_prompt=None, hotwords=None):  # fmt: skip
+                   initial_prompt=None, hotwords=None, vad_filter=True):  # fmt: skip
         self.transcribe_calls.append({"audio": Path(audio_path), "language": language, "model": model_name,
-                                      "initial_prompt": initial_prompt, "hotwords": hotwords})  # fmt: skip
+                                      "initial_prompt": initial_prompt, "hotwords": hotwords,
+                                      "vad_filter": vad_filter})  # fmt: skip
         extra = {k: v for k, v in (("initial_prompt", initial_prompt), ("hotwords", hotwords)) if v}
         out: list[Segment] = []
         end = self.segments[-1].end_ms if self.segments else 1
