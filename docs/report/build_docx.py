@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from pathlib import Path
 
 from docx import Document
@@ -28,6 +29,11 @@ PORTRAIT_W, PORTRAIT_H = 16.0, 25.2  # vùng chữ A4 với lề 3/2/2/2,5 cm
 LAND_W, LAND_H = 24.7, 14.5
 LANDSCAPE = {"4.15"}  # chỉ hình này không đạt chữ ≥ 8 pt khi rộng 16 cm
 TARGET_PT = 8.5  # cỡ chữ in ra của sơ đồ PlantUML
+# v1.1: gọn trang. "--layout v10" dựng lại kiểu v1.0 để so số trang.
+COMPACT = "--layout" not in sys.argv or sys.argv[sys.argv.index("--layout") + 1] != "v10"
+UML_SCALED = {"3.1", "3.5", "3.6", "4.6", "4.7", "4.8", "4.9", "4.10", "4.11", "4.12"}  # ~80% bề rộng, chữ ≥ 7 pt
+UML_FRACTION, UML_MIN_PT = 0.80, 7.0
+SHOT_MAX_W = 14.0  # ảnh chụp màn hình rộng tối đa 14 cm
 MAX_H = {  # chiều cao tối đa (cm) khi in dọc
     "1.1": 13, "3.1": 12, "3.2": 5, "3.3": 6, "3.4": 9.5, "3.5": 17, "3.6": 18, "3.7": 9.5,
     "4.1": 9.5, "4.2": 8.5, "4.3": 9, "4.4": 10, "4.6": 10, "4.8": 10, "4.9": 10.5, "4.10": 11,
@@ -77,6 +83,12 @@ def set_font(style, size: float, bold=False, italic=False, name=FONT) -> None:
         rpr.append(rfonts)
     for k in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
         rfonts.set(qn(k), name)
+    for k in ("w:asciiTheme", "w:hAnsiTheme", "w:cstheme", "w:eastAsiaTheme"):  # theme ghi đè tên font
+        rfonts.attrib.pop(qn(k), None)
+    color = rpr.find(qn("w:color"))
+    if color is not None:
+        for k in ("w:themeColor", "w:themeShade", "w:themeTint"):
+            color.attrib.pop(qn(k), None)
 
 
 def para_style(doc, name: str, size=13.0, bold=False, italic=False, align=None, before=0, after=6, line=1.3,
@@ -97,6 +109,7 @@ def setup(doc) -> None:
     normal.paragraph_format.widow_control = True
     h1 = para_style(doc, "Heading 1", 14, True, align=WD_ALIGN_PARAGRAPH.CENTER, before=0, after=18, keep_next=True)
     h1.paragraph_format.page_break_before = True
+    h1.font.all_caps = True
     para_style(doc, "Heading 2", 13, True, align=WD_ALIGN_PARAGRAPH.LEFT, before=12, after=6, keep_next=True)
     para_style(doc, "Heading 3", 13, True, True, align=WD_ALIGN_PARAGRAPH.LEFT, before=6, after=6, keep_next=True)
     para_style(doc, "Front Title", 14, True, align=WD_ALIGN_PARAGRAPH.CENTER, after=18, keep_next=True)
@@ -230,6 +243,8 @@ def add_table(doc, rows: list[list[str]], width_cm: float) -> None:
     weights = [max(math.sqrt(sum(len(plain(r[i])) for r in rows)),
                    max(max((len(w) for w in plain(r[i]).split()), default=1) for r in rows) * 1.1) for i in range(n)]
     widths = [width_cm * w / sum(weights) for w in weights]
+    if COMPACT and n == 2 and plain(rows[0][0]).strip() == "Trường":  # Bảng 3.4–3.8
+        widths = [3.4, width_cm - 3.4]
     t = doc.add_table(rows=len(rows), cols=n)
     t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -241,7 +256,7 @@ def add_table(doc, rows: list[list[str]], width_cm: float) -> None:
             h = OxmlElement("w:tblHeader")
             h.set(qn("w:val"), "true")
             trpr.append(h)
-        if len(rows) <= 15 and ri < len(rows) - 1:  # bảng ngắn: không tách sang hai trang
+        if len(rows) <= (8 if COMPACT else 15) and ri < len(rows) - 1:  # bảng ngắn: không tách sang hai trang
             for c in row.cells:
                 for q in c.paragraphs:
                     q.paragraph_format.keep_with_next = True
@@ -269,9 +284,14 @@ def add_figure(doc, num: str, landscape: bool) -> None:
         src = puml.read_text(encoding="utf-8")
         fs = int(m.group(1)) if (m := re.search(r"defaultFontSize (\d+)", src)) else 14
         dpi = int(m.group(1)) if (m := re.search(r"dpi (\d+)", src)) else 96
-        w = w_px / dpi * 2.54 * TARGET_PT / fs
+        w = w_px / dpi * 2.54 * (UML_MIN_PT if COMPACT else TARGET_PT) / fs  # v1.1: mọi sơ đồ chữ 7 pt
+        if COMPACT and num in UML_SCALED:
+            w = min(w, UML_FRACTION * PORTRAIT_W)
+            w = max(w, w_px / dpi * 2.54 * UML_MIN_PT / fs)  # không để chữ nhỏ hơn 7 pt
     else:
         w = MAX_H.get(num, 12) * w_px / h_px
+        if COMPACT:
+            w = min(w, SHOT_MAX_W)
     if landscape:
         w = max_w
     w = min(w, max_w, max_h * w_px / h_px)
@@ -285,13 +305,7 @@ def add_figure(doc, num: str, landscape: bool) -> None:
 def front_matter(doc) -> None:
     sec0 = doc.sections[0]
     p = doc.add_paragraph(style="Front Title")
-    p.add_run("[BÌA – theo mẫu của khoa]")
-    for _ in range(8):
-        doc.add_paragraph()
-    p = doc.add_paragraph(style="Front Title")
-    p.add_run("XÂY DỰNG ỨNG DỤNG DESKTOP TẠO VÀ BIÊN TẬP PHỤ ĐỀ VIDEO TỰ ĐỘNG TÍCH HỢP AI")
-    p = doc.add_paragraph(style="Front Title")
-    p.add_run("Báo cáo học phần Phát triển phần mềm ứng dụng").bold = False
+    p.add_run("BÌA")
 
     sec = doc.add_section(WD_SECTION.NEW_PAGE)
     page_numbers(sec, "lowerRoman", 1)
@@ -305,11 +319,7 @@ def front_matter(doc) -> None:
         p.add_run(text)
 
     title("NHẬN XÉT CỦA GIÁO VIÊN HƯỚNG DẪN", first=True)
-    for _ in range(18):
-        q = doc.add_paragraph("." * 110)
-        q.paragraph_format.first_line_indent = Cm(0)
     title("LỜI CẢM ƠN")
-    q = doc.add_paragraph("[Người thực hiện tự viết phần Lời cảm ơn.]")
     title("MỤC LỤC")
     add_field(doc.add_paragraph(), 'TOC \\o "1-3" \\h \\z \\u', "Nhấn F9 để cập nhật mục lục.")
     title("DANH MỤC TỪ VIẾT TẮT")
@@ -408,7 +418,8 @@ def main() -> None:
     setup(doc)
     front_matter(doc)
     body(doc)
-    out = HERE / "BaoCao_SubStudio.docx"
+    args = [a for a in sys.argv[1:] if not a.startswith("--") and a != "v10"]
+    out = HERE / (args[0] if args else "BaoCao_SubStudio_v1.1.docx")
     doc.save(out)
     print("Đã ghi", out)
 

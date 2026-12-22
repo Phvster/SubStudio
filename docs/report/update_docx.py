@@ -1,6 +1,6 @@
-"""Mở BaoCao_SubStudio.docx bằng Word (COM), cập nhật mục lục và danh mục, lưu lại, xuất PDF và đếm trang.
+"""Mở tệp docx (đối số 1, mặc định BaoCao_SubStudio_v1.1.docx) bằng Word (COM), cập nhật mục lục và danh mục, lưu lại, xuất PDF và đếm trang.
 
-Cần Microsoft Word và pywin32. Đối số 1 (tùy chọn): đường dẫn PDF đầu ra.
+Cần Microsoft Word và pywin32. Đối số 2 (tùy chọn): đường dẫn PDF đầu ra.
 """
 import re
 import sys
@@ -9,8 +9,8 @@ from pathlib import Path
 import win32com.client
 
 HERE = Path(__file__).parent
-DOCX = (HERE / "BaoCao_SubStudio.docx").resolve()
-PDF = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else DOCX.with_suffix(".pdf")
+DOCX = (HERE / (sys.argv[1] if len(sys.argv) > 1 else "BaoCao_SubStudio_v1.1.docx")).resolve()
+PDF = Path(sys.argv[2]).resolve() if len(sys.argv) > 2 else DOCX.with_suffix(".pdf")
 
 word = win32com.client.DispatchEx("Word.Application")
 word.Visible = False

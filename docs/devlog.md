@@ -435,3 +435,10 @@
 - Sai sót tự phát hiện khi rà: viết "thêm AssWriter không sửa ExportService" — thực tế có sửa (đăng ký bộ ghi, tham số kiểu) → sửa câu;
   TEST_CASES gán nhầm NFR-03 (lệch phụ đề) cho TC-25/32 → sửa thành FR-01, FR-20.
 - Câu sửa trong MoDau/C1/C2/KetLuan ghi ở `docs/report/V11_CAU_DA_SUA.md` (16 mục; MoDau không sửa) để rà lại bằng Claude web.
+
+## 2026-12-22 — v1.1 dựng lại Word + PDF
+- `build_docx.py` thêm chế độ gọn (mặc định; `--layout v10` để so): mọi sơ đồ PlantUML in chữ 7 pt (v1.0: 8,5), nhóm 3.1, 3.5,
+  3.6, 4.6–4.12 tối đa 80% bề rộng; ảnh chụp ≤ 14 cm; cột "Trường" của Bảng 3.4–3.8 rộng 3,4 cm; bảng > 8 dòng được ngắt trang.
+  Trang Bìa, Nhận xét, Lời cảm ơn để trống có tiêu đề. Tiêu đề TNR đen; Word tự bỏ font/màu ở style vì trùng Normal.
+- Số trang: v1.0 86; nội dung v1.1 với dàn trang cũ 97; bản gọn 91 (phần đầu 12, C5 18, PL 4). Không đạt ~70 nếu giữ quy cách
+  TNR 13, giãn 1,3 và không cắt chữ → hỏi người dùng.
