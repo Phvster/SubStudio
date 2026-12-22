@@ -1,4 +1,4 @@
-# Ca kiểm thử chức năng — SubStudio v1.0
+# Ca kiểm thử chức năng — SubStudio v1.0 và v1.1
 
 Chạy trên **bản đóng gói** `dist\SubStudio\` (không chạy từ mã nguồn), trên Windows 11, i5-11400H.
 Lỗi phát hiện được ghi ở cuối tệp để sửa và đưa vào báo cáo (Chương 5).
@@ -14,10 +14,17 @@ trên giao diện, **không phải người dùng thao tác tay**. Một số b�
 - Sau khi sửa L5–L9, đã build lại (bản v1.0) và chạy lại TC-07, TC-10, TC-15, TC-17, TC-23 và phần đóng ứng dụng của TC-24. Các ca khác không chạy lại.
 - Ảnh có khung video được chụp lại với `samples\vietnamese_crop.mkv`, bản sao đã cắt bỏ vùng tab trình duyệt.
 
+**Chạy lại trên v1.1 (22/12/2026):** cùng cách tự động như trên, trên bản `.exe` build từ nhánh `v1.1`, thư mục
+`dist\SubStudio_Test\Thử v1.1\`, dữ liệu trong `Thử nghiệm v1.1\`; QSettings của máy được xóa trước khi chạy để giống máy mới.
+Chạy lại cả TC-01…TC-24 và thêm TC-25…TC-33 cho các chức năng mới. Kết quả nằm ở mục
+[Kết quả chạy lại trên v1.1](#kết-quả-chạy-lại-trên-v11). Khác với v1.0:
+- TC-05: phần "tải trọn" dùng mô hình `tiny` (75 MB) để tiết kiệm thời gian; phần mất mạng và Hủy vẫn dùng `large-v3-turbo`.
+- Ba lỗi mới (L11–L13) được sửa giữa chừng; các ca liên quan chạy lại trên bản đã sửa.
+
 **Quy ước**
 - Ký hiệu `→` nghĩa là "sau đó".
 - "Đạt" nghĩa là mọi ý trong cột *Kết quả mong đợi* đều đúng.
-- Cột FR/UC: mã theo `docs/report/REQUIREMENTS.md`. FR-20 / UC10 chưa có ca chạy trên .exe, chỉ có unit test.
+- Cột FR/UC: mã theo `docs/report/REQUIREMENTS.md`. Ở v1.0, FR-20 / UC10 chưa có ca chạy trên .exe; v1.1 có TC-26, TC-27.
 - "Đạt có hạn chế": đúng chức năng, nhưng có hạn chế đã biết và được chấp nhận.
 
 **Chuẩn bị dữ liệu**
@@ -61,6 +68,22 @@ trên giao diện, **không phải người dùng thao tác tay**. Một số b�
 | TC-23 | FR-03 / UC01 | Video bị di chuyển: liên kết lại, hoặc mở không có video | Dự án TC-02; `vietnamese_ngan.mkv` | 1. Đóng ứng dụng; chuyển `bản tin hôm nay.mkv` sang thư mục khác.<br>2. Mở dự án → hộp "Không tìm thấy video" → **Tìm video…** → chọn `vietnamese_ngan.mkv`.<br>3. Chọn đúng tệp đã chuyển.<br>4. Đóng, di chuyển video lần nữa, mở dự án → **Mở không có video** → sửa một dòng → xuất SRT → Dự án → Liên kết lại video… | 2. Từ chối, nêu lý do (lệch thời lượng … s) rồi hỏi lại.<br>3. Dự án mở bình thường, phát được; mở lại lần sau không hỏi nữa.<br>4. Sửa và xuất được; nút Tạo phụ đề, Thêm dòng tại vị trí phát, `[` `]` bị tắt, khung video có ghi chú. Liên kết lại xong thì mọi chức năng bật lại. | Chọn sai: "…dài 20,02 s, video gốc dài 41,32 s (lệch 21,30 s…)" rồi hỏi lại. Chọn đúng: phát được, lần sau không hỏi. Không có video: sửa và xuất được, các nút liên quan bị tắt; liên kết lại thì bật lại. Chạy lại trên bản v1.0: cửa sổ giữ nguyên 1600×900, dòng cảnh báo tự xuống hàng. | Đạt |
 | TC-24 | FR-06 / UC03 | Đóng ứng dụng khi đang nhận dạng; video tiếng Anh | `samples\english.mkv` (dự án mới) | 1. Tạo dự án với `english.mkv` → Tạo phụ đề… → Tiếng Anh (mặc định `small`).<br>2. Khi đang chạy, bấm nút X đóng cửa sổ → Không.<br>3. Bấm X lần nữa → Có. | 1. Mô hình gợi ý là `small` (lần trước chọn gì cho tiếng Anh thì nhớ lựa chọn đó).<br>2. Hỏi "Đang tạo phụ đề. Hủy tác vụ và thoát?"; Không thì tiếp tục chạy.<br>3. Ứng dụng thoát trong vài giây, không treo. Mở lại dự án: không có phụ đề dở dang. | Chọn Tiếng Anh thì mô hình tự đổi sang `small`. No: chạy tiếp. Yes: thoát sau 2,4 s; run ghi `cancelled`, 0 phụ đề dở dang. Chạy lại trên bản v1.0 (video tiếng Việt, mô hình small): nút "Có" / "Không" đúng, thoát sau 6,1 s. | Đạt |
 
+### Ca bổ sung cho v1.1
+
+Cùng cột như bảng trên; kết quả thực tế ở mục [Kết quả chạy lại trên v1.1](#kết-quả-chạy-lại-trên-v11).
+
+| Mã | FR/UC | Mô tả | Dữ liệu | Các bước | Kết quả mong đợi |
+|---|---|---|---|---|---|
+| TC-25 | NFR-03 / UC01 | Màn hình khởi động, thẻ dự án gần đây | Dự án TC-02 | 1. Mở ứng dụng khi chưa mở dự án.<br>2. Nhấp thẻ dự án gần đây. | 1. Có nút Dự án mới / Mở dự án; thẻ gần đây ghi tên, tình trạng video và phụ đề, lần sửa cuối.<br>2. Dự án mở ra. |
+| TC-26 | FR-20, FR-13 / UC10 | Cài đặt → Quy tắc phụ đề: kiểm tra giá trị, lưu theo dự án | Dự án TC-06 | 1. Cài đặt… → Quy tắc: tối thiểu 8000 ms (> tối đa 7000).<br>2. Sửa lại; CPS tối đa = 12 → Lưu.<br>3. Đóng, mở lại dự án.<br>4. "Về mặc định Netflix" → Lưu. | 1. Nút Lưu tắt, báo "Thời lượng tối đa phải lớn hơn thời lượng tối thiểu."<br>2. Thanh trạng thái báo đã lưu và số lỗi kiểm tra lại; số cảnh báo CPS tăng; phụ đề KHÔNG bị ngắt lại.<br>3. Vẫn là 12.<br>4. Về 17, số cảnh báo như cũ. |
+| TC-27 | FR-05, FR-20 / UC03, UC10 | Bật/tắt VAD; mô hình mặc định theo ngôn ngữ | Dự án TC-06 | 1. Cài đặt → Chung: tắt VAD, mô hình mặc định tiếng Việt `large-v3-turbo` → Lưu.<br>2. Tạo phụ đề… → Tiếng Việt → OK.<br>3. Bật lại VAD. | 1–2. Hộp Tạo phụ đề gợi ý đúng mô hình đã đặt; `transcription_run.params` ghi `vad_filter: false`.<br>3. Mở lại Cài đặt vẫn bật. |
+| TC-28 | FR-18, FR-11 / UC05, UC09 | Tìm và thay thế | Dự án TC-06 | 1. Ctrl+F → "Sekihara" → Sau / Trước.<br>2. Bật "Phân biệt hoa thường", tìm "sekihara"; bật "Nguyên từ", tìm "Hama".<br>3. Gõ "cấp cứu" kiểu tổ hợp (NFD).<br>4. Ctrl+H → Thay → Thay tất cả → Ctrl+Z. | 1. Đếm đúng số chỗ như trong CSDL; Sau/Trước chuyển dòng.<br>2. Không tìm thấy; "Hama" không khớp trong "Sekihara".<br>3. Vẫn tìm thấy (so sánh sau chuẩn hóa NFC).<br>4. Thay lần đầu chỉ chọn, lần sau mới thay; Thay tất cả báo số chỗ, các dòng thành `manual`; một Ctrl+Z trả lại tất cả. |
+| TC-29 | FR-17, FR-11 / UC01, UC09 | Nhập phụ đề SRT/VTT | `bản tin.srt` từ TC-19; một tệp VTT bị sửa hỏng mốc ở dòng 6 | 1. Tệp → Nhập phụ đề… → tệp VTT hỏng.<br>2. Nhập `bản tin.srt` → đồng ý thay.<br>3. Ctrl+Z.<br>4. Nhập bản `.vtt` đúng. | 1. Báo "Tệp phụ đề bị lỗi, chưa nhập gì." kèm số dòng lỗi đầu tiên; không đổi gì.<br>2. Hỏi trước khi thay (ghi số dòng hiện có, nói rõ hoàn tác được); các dòng mới có nguồn `imported`; bảng kiểm tra chạy lại.<br>3. Trở về phụ đề cũ.<br>4. Nhập được. |
+| TC-30 | FR-15 / UC08 | Xuất ASS kiểu mặc định; mở bằng VLC | Dự án TC-06 | 1. Tệp → Xuất ASS… → lưu.<br>2. Mở tệp bằng Notepad.<br>3. VLC mở video kèm tệp `.ass`. | 1. Qua bước kiểm tra lỗi như SRT.<br>2. `PlayResX/Y` = kích thước video; một Style mặc định; số dòng `Dialogue` = số phụ đề; mốc `H:MM:SS.cc` khớp CSDL.<br>3. Chữ trắng viền đen, giữa dưới, đúng dấu tiếng Việt. |
+| TC-31 | FR-22 / UC08 | Xuất video có phụ đề in sẵn; hủy giữa chừng | Dự án TC-06 | 1. Tạo một lỗi nghiêm trọng → Tệp → Xuất video có phụ đề…<br>2. Sửa lỗi → xuất lại → Hủy khi khoảng 30–40%.<br>3. Xuất lại và để xong; trong lúc chạy thao tác trên cửa sổ. | 1. Bị chặn như TC-16.<br>2. Dừng ngay, không để lại tệp `.part` hay tệp dở.<br>3. Tiến trình % tăng dần, giao diện không đơ; tệp MP4 h264 + aac, cùng kích thước và độ dài video gốc, phụ đề in trên hình. |
+| TC-32 | NFR-03 / UC10 | Giao diện sáng/tối | Dự án TC-06 | 1. Cài đặt → Chung → Giao diện: Tối → Lưu.<br>2. Mở F7 (bảng kiểm tra).<br>3. Thoát, mở lại.<br>4. Chọn "Theo Windows". | 1. Đổi ngay, không cần khởi động lại.<br>2. Cửa sổ không cao quá màn hình 1080p.<br>3. Vẫn là giao diện tối.<br>4. Theo chế độ của Windows (máy thử: sáng). |
+| TC-33 | FR-10, FR-11 / UC06, UC09 | Dải dạng sóng: tua và kéo mép khối | Dự án TC-06 | 1. Nhấp dải dạng sóng ở khoảng giây 10.<br>2. Kéo mép phải một khối sang phải 0,5 s → Ctrl+Z.<br>3. Kéo mép trái sang trái 0,3 s → Ctrl+Z. | 1. Video tua tới vị trí nhấp.<br>2–3. Mốc đổi theo lượng kéo, là một bước hoàn tác "Sửa thời gian"; Ctrl+Z trả lại. |
+
 ### Mẫu `thu.html` cho TC-19
 
 ```html
@@ -76,13 +99,54 @@ Chrome và Edge không nạp `<track>` khi mở thẳng tệp `file://`, nên ph
 
 ---
 
+## Kết quả chạy lại trên v1.1
+
+Ngày 22/12/2026, bản `.exe` v1.1 (gói 852 MB, nén zip 332 MB), Claude Code chạy tự động.
+
+| Mã | Kết quả thực tế trên v1.1 | Đạt/Không |
+|---|---|---|
+| TC-01 | `all_ok: true`; `tools` trỏ vào `ffmpeg\` đi kèm; `[4, 6]`. Cửa sổ hiện sau 0,63–0,79 s (trung vị 0,72 s, 5 lần), không hộp lỗi; màn hình khởi động hiện lời mời tạo/mở dự án. | Đạt |
+| TC-02 | Tạo được; thông tin 0:41 · 1920×1080 · 60 fps · h264 / aac; thư mục có `project.db`, `cache\`, `exports\`; mở lại đúng dự án. | Đạt |
+| TC-03 | Đúng thông báo; không tạo thư mục; ứng dụng chạy tiếp. | Đạt |
+| TC-04 | Đúng thông báo; không tạo thư mục. | Đạt |
+| TC-05 | Hỏi trước khi tải (~1.600 MB); mất mạng báo lỗi sau 1,7 s, ứng dụng vẫn dùng được; Hủy ở 50/1547 MB dừng ngay, không báo lỗi. Tải trọn: dùng `tiny` (75 MB, 22 s) rồi tự nhận dạng, ra 12 dòng. | Đạt |
+| TC-06 | Chế độ chờ → %; 13 dòng, 2 dòng ⚠; 25,9 s (RTF 0,63). Luồng giao diện trả lời trung vị 0,6 ms, tối đa 2 ms (174 lần đo). | Đạt |
+| TC-07 | Hủy ở 42%, dừng sau 9,6 s (có dòng báo chờ); dữ liệu cũ còn nguyên; run `cancelled`. | Đạt có hạn chế |
+| TC-08 | Space / Ctrl+Space đúng, không chèn dấu cách; dòng được chọn khớp vị trí phát 311/311 mẫu; tua ±1 s, ±5 s đúng. | Đạt |
+| TC-09 | Lưu bằng Ctrl+Enter và khi chuyển dòng; ⚠ tắt; hoàn tác/làm lại hai bước đúng. | Đạt |
+| TC-10 | Tách 4590–7090 / 7170–9050 (cách 80 ms); hoàn tác/làm lại đúng; đúng thông báo ở cuối dòng. | Đạt |
+| TC-11 | Gộp đúng; đúng thông báo ở dòng cuối; hoàn tác/làm lại đúng. | Đạt |
+| TC-12 | Thêm, xóa, Ctrl+Z đúng; đúng thông báo khi đang ở trong một dòng. | Đạt |
+| TC-13 | Chỉ dòng 2–5 lùi 500 ms (lần này không chạm dòng 6); hoàn tác đúng; −999999 bị từ chối. | Đạt |
+| TC-14 | `[` `]` và ±100 đúng; đúng thông báo khi phát sau điểm kết thúc. | Đạt |
+| TC-15 | F7, F8 (quay vòng), Shift+F8 đúng; xóa chữ: ✖ hiện sau ≤ 0,1 s, mất sau Ctrl+Z; nhấp lỗi nhảy đúng dòng; CPS ghi "17,3". | Đạt |
+| TC-16 | Bị chặn, đúng thông báo kèm số lỗi theo loại; không có tệp nào được ghi. | Đạt |
+| TC-17 | Khoảng cách sau sửa 80 ms; "Vẫn xuất?" Không / Có đúng. Ctrl+Z khi con trỏ ở ô giờ nay có tác dụng (L10 đã sửa). | Đạt |
+| TC-18 | Dòng chọn: kết thúc 9050 → 9120 ms, chỉ đổi một dòng, còn cách dòng sau 350 ms; mọi dòng: đổi 5 dòng, khe nhỏ nhất 80 ms; một Ctrl+Z trả lại tất cả. | Đạt |
+| TC-19 | SRT/VTT UTF-8 không BOM, mốc khớp CSDL; VLC và Edge (13 cue) hiện đúng. | Đạt |
+| TC-20 | Hủy: không đổi gì. Tiếp tục: có tệp `…_truoc-nhan-dang-lai_20261222-150727.srt` chứa bản đã sửa; bảng thay mới (16,8 s); lịch sử hoàn tác trống. | Đạt |
+| TC-21 | `small`: "Rizin" đúng 0 → 2 lần; tên khác vẫn đúng; từ điển còn sau khi mở lại. | Đạt |
+| TC-22 | `integrity_check` = ok; dòng đã lưu còn, dòng gõ dở trở về bản cũ; lịch sử hoàn tác trống. | Đạt |
+| TC-23 | Chọn sai: "…20,02 s … 41,32 s (lệch 21,30 s…)"; chọn đúng: phát được, lần sau không hỏi; không có video: sửa/xuất được, nút liên quan tắt; liên kết lại thì bật. | Đạt |
+| TC-24 | Tiếng Anh → `small`; Không: chạy tiếp; Có: thoát sau 0,8 s, run `cancelled`, 0 dòng dở dang. | Đạt |
+| TC-25 | Thẻ gần đây ghi tên, "video — 0:41 · chưa có phụ đề", "Sửa lần cuối…"; nhấp thẻ mở đúng dự án. | Đạt |
+| TC-26 | 8000 > 7000: Lưu tắt, đúng thông báo. CPS 12: "Đã lưu quy tắc phụ đề · kiểm tra lại: 0 lỗi nghiêm trọng, 18 cảnh báo" (trước 12), không ngắt lại; CSDL ghi 12, mở lại vẫn 12. Về mặc định: 17, còn 12 cảnh báo. **Lần 1:** nút tăng/giảm của ô số vẽ hỏng, CPS ghi "17.0" (L13); chạy lại sau sửa đạt. | Đạt (sau sửa) |
+| TC-27 | Hộp Tạo phụ đề gợi ý `large-v3-turbo` như đã đặt; run có `vad_filter: false` (12 dòng, 24,0 s); bật lại VAD được giữ. | Đạt |
+| TC-28 | "Sekihara" 4 kết quả = CSDL; Sau chuyển dòng 2 → 3; "sekihara" phân biệt hoa thường: không tìm thấy; "Hama" nguyên từ: 3 → 0; "cấp cứu" NFD: 1 kết quả. Thay: lần 1 chỉ chọn, lần 2 thay. Thay tất cả: "Đã thay 4 chỗ…", nhật ký "Thay tất cả (4 chỗ)", nguồn `manual`; một Ctrl+Z trả lại. | Đạt |
+| TC-29 | VTT hỏng: "Tệp phụ đề bị lỗi, chưa nhập gì. Dòng 6: mốc thời gian không hợp lệ…", không đổi gì. SRT: hỏi thay 12 dòng; nhập 13 dòng `imported`, kiểm tra lại 0 nghiêm trọng / 7 cảnh báo; Ctrl+Z trả lại. VTT đúng: nhập được. | Đạt |
+| TC-30 | Hỏi "Vẫn xuất?" như SRT; `PlayResX/Y` 1920×1080; 1 Style mặc định; 12/12 `Dialogue`; mốc khớp (1300 ms → `0:00:01.30`). VLC: Arial trắng viền đen, 2 dòng, giữa dưới. | Đạt |
+| TC-31 | Bị chặn khi có lỗi nghiêm trọng. **Lần 1:** Hủy ở ~36% phải chờ 4,2 s vì ứng dụng đợi ffmpeg chạy hết (L11). Sau sửa: dừng ngay, không còn tệp. Xuất trọn 7,8 s cho video 41 s; giao diện trả lời tối đa 2 ms; MP4 h264 1920×1080 + aac, 41,28 s; phụ đề in ở dải dưới. | Đạt (sau sửa) |
+| TC-32 | Đổi ngay; mở lại vẫn tối; "Theo Windows" về sáng. **Lần 1:** mở bảng kiểm tra làm cửa sổ cao tối thiểu 798 px, vượt màn hình (L12). Sau sửa: cửa sổ giữ 900 px khi mở bảng. | Đạt (sau sửa) |
+| TC-33 | Nhấp ở 10 s → vị trí 9967 ms; kéo mép phải +500 ms → 4620 ("Sửa thời gian"), Ctrl+Z trả lại; mép trái −300 ms → 964, Ctrl+Z trả lại. | Đạt |
+
 ## Tổng kết
 
 | Tổng số ca | Đạt | Không đạt | Ngày chạy | Người chạy |
 |---|---|---|---|---|
-| 24 | 23 (trong đó 2 ca đạt sau khi sửa lỗi), thêm 1 ca đạt có hạn chế (TC-07) | 0 | 21/12/2026 | Claude Code (tự động) |
+| 24 (v1.0) | 23 (trong đó 2 ca đạt sau khi sửa lỗi), thêm 1 ca đạt có hạn chế (TC-07) | 0 | 21/12/2026 | Claude Code (tự động) |
+| 33 (v1.1) | 32 (trong đó 3 ca đạt sau khi sửa lỗi: TC-26, TC-31, TC-32), thêm 1 ca đạt có hạn chế (TC-07) | 0 | 22/12/2026 | Claude Code (tự động) |
 
-Ảnh minh họa: `docs/screenshots/h5_*.png`.
+Ảnh minh họa: v1.0 `docs/screenshots/h5_*.png`; v1.1 `docs/screenshots/v1.1/`.
 
 ## Lỗi phát hiện
 
@@ -97,4 +161,7 @@ Chrome và Edge không nạp `<track>` khi mở thẳng tệp `file://`, nên ph
 | L7 | TC-15 | Bảng kiểm tra ghi "19.1" (dấu chấm) trong khi cột CPS ghi "19,1" | Nhẹ | Đã sửa (`validation.py`), có test | Đạt trên .exe |
 | L8 | TC-10 | Tách dòng tạo hai dòng sát nhau 0 ms nên bị chính bảng kiểm tra cảnh báo "Quá sát dòng sau" | Nhẹ | Đã sửa: tách giữ `min_gap_ms` (`domain/editing.py`), có test | Đạt trên .exe |
 | L9 | TC-23 | Mở không có video: dòng cảnh báo dài không xuống hàng, đẩy cửa sổ rộng thêm khoảng 200 px | Nhẹ | Đã sửa: tự xuống hàng (`main_window.py`), có test | Đạt trên .exe |
-| L10 | TC-17 | Ctrl+Z / Ctrl+Y không tác dụng khi con trỏ đang ở ô giờ Bắt đầu / Kết thúc; bấm ra bảng rồi Ctrl+Z, hoặc dùng menu Chỉnh sửa, thì được | Nhẹ | **Chưa sửa** (phát hiện sau bản build cuối) | — |
+| L10 | TC-17 | Ctrl+Z / Ctrl+Y không tác dụng khi con trỏ đang ở ô giờ Bắt đầu / Kết thúc; bấm ra bảng rồi Ctrl+Z, hoặc dùng menu Chỉnh sửa, thì được | Nhẹ | Đã sửa ở v1.1 (`cue_editor.py`), có test hồi quy | Đạt trên .exe v1.1 (TC-17) |
+| L11 | TC-31 | Hủy xuất video (và trích âm thanh) không dừng ffmpeg mà chờ ffmpeg chạy hết; lỗi có từ v1.0 nhưng clip ngắn nên không lộ | Trung bình | Đã sửa (`ffmpeg_adapter.py`), có test hồi quy | Đạt trên .exe v1.1 |
+| L12 | TC-32 | Mở bảng kiểm tra (F7) làm chiều cao tối thiểu của cửa sổ lên 798 px, vượt màn hình 1080p ở tỉ lệ 125% | Trung bình | Đã sửa: giảm chiều cao tối thiểu khung video, dải dạng sóng, bảng kiểm tra; có test | Đạt trên .exe v1.1 |
+| L13 | TC-26 | Ô số trong Cài đặt: nút tăng/giảm vẽ hỏng do QSS; CPS ghi "17.0" thay cho "17,0" | Nhẹ | Đã sửa (`theme.py`, `settings_dialog.py`), có test | Đạt trên .exe v1.1 |

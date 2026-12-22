@@ -1,6 +1,6 @@
-# Dữ kiện cho báo cáo — SubStudio v1.0
+# Dữ kiện cho báo cáo — SubStudio v1.1
 
-Mã FR, NFR, BR, UC lấy từ `REQUIREMENTS.md`. Số liệu chốt ngày 21/12/2026, máy đo: i5-11400H, 16 GB RAM, Windows 11, chỉ dùng CPU.
+Mã FR, NFR, BR, UC lấy từ `REQUIREMENTS.md`. Số liệu v1.0 chốt ngày 21/12/2026, số liệu v1.1 chốt ngày 22/12/2026 (bản đóng băng tính năng), máy đo: i5-11400H, 16 GB RAM, Windows 11, chỉ dùng CPU.
 
 ## 1. Phiên bản
 
@@ -10,13 +10,19 @@ Mã FR, NFR, BR, UC lấy từ `REQUIREMENTS.md`. Số liệu chốt ngày 21/12
 | PySide6 (Qt) | 6.12.1 | huggingface_hub | 2.8.0 |
 | faster-whisper | 1.2.1 | pytest | 9.2.0 |
 | CTranslate2 | 4.9.4 | PyInstaller | 6.22.3 |
-| FFmpeg (gyan.dev, full) | 9.1 | Lược đồ CSDL | v3 |
+| FFmpeg (gyan.dev, full, có libass) | 9.1 | Lược đồ CSDL | v3 (v1.1 không đổi) |
+| numpy | 2.5.5 | Biểu tượng Lucide (ISC) | 15 tệp SVG trong `app/ui/icons/` |
+
+v1.1 không thêm thư viện Python mới; chỉ thêm bộ biểu tượng Lucide (giấy phép ISC, ghi trong `THIRD_PARTY_LICENSES.txt`
+và `app/ui/icons/LICENSE-lucide.txt`). Xuất video có phụ đề dùng bộ lọc `subtitles` (libass) của FFmpeg đã đi kèm.
 
 ## 2. Quy mô mã nguồn
 
-- Mã ứng dụng: 6894 dòng (ui 2857, services 1567, domain 551, infra 1649, còn lại 270). Mã test: 4705 dòng. Script: 489 dòng. Đếm cả dòng trống và chú thích.
-- Test: 533 ca chạy mặc định, thêm 1 ca `slow` chạy riêng.
-- Theo tệp `tests/test_*.py`: ui 74 · time_format 57 · services 50 · segmentation 42 · evaluation 33 · validation 28 · sqlite_repository 26 · editing 22 · timeline 21 · domain 20 · faster_whisper_engine 20 · ffprobe_adapter 17 · editing_service 16 · editing_controller 15 · ffmpeg_adapter 15 · timeutil 15 · vocabulary 14 · subtitle_writers 13 · compound_detector 10 · playback 10 · selfcheck 6 · architecture 4 · runtime 4 · measure_summary 1.
+- **v1.1:** mã ứng dụng 9383 dòng (ui 4608, services 1791, domain 711, infra 2003, còn lại 270). Mã test: 5764 dòng. Script: 734 dòng.
+- v1.0: mã ứng dụng 6894 dòng (ui 2857, services 1567, domain 551, infra 1649, còn lại 270). Mã test: 4705 dòng. Script: 489 dòng.
+- Đếm cả dòng trống và chú thích, mọi tệp `.py`.
+- Test v1.1: 614 ca chạy mặc định, thêm 1 ca `slow` chạy riêng (v1.0: 533).
+- Theo tệp `tests/test_*.py` (v1.1): ui 98 · time_format 57 · services 54 · segmentation 42 · evaluation 33 · validation 28 · sqlite_repository 26 · editing 22 · timeline 21 · faster_whisper_engine 21 · ffmpeg_adapter 20 · domain 20 · ffprobe_adapter 17 · editing_service 16 · editing_controller 15 · timeutil 15 · vocabulary 14 · subtitle_writers 13 · theme 10 · playback 10 · compound_detector 10 · rules 9 · subtitle_import 8 · ass_writer 8 · waveform 6 · selfcheck 6 · search 6 · architecture 4 · runtime 4 · measure_summary 1.
 
 ## 3. Lớp theo kiến trúc
 
@@ -26,10 +32,14 @@ Mã FR, NFR, BR, UC lấy từ `REQUIREMENTS.md`. Số liệu chốt ngày 21/12
 - `PlaybackController`: đồng bộ trình phát với bảng theo khung hình.
 - `CueTableModel`: dữ liệu bảng phụ đề cho Qt.
 - `CueEditorPanel`: khung sửa nội dung và mốc của một dòng.
-- `EditController`, `CueCommand` (10 lớp con): lệnh biên tập, hoàn tác qua `QUndoStack`.
+- `EditController`, `CueCommand` (12 lớp con; v1.1 thêm `ReplaceAllCommand`, `ImportCuesCommand`): lệnh biên tập, hoàn tác qua `QUndoStack`.
 - `ValidationPanel`: bảng liệt kê lỗi phụ đề.
-- `TranscriptionWorker`, `DownloadWorker`: chạy tác vụ dài trong `QThread`.
-- `NewProjectDialog`, `TranscribeDialog`, `RetranscribeDialog`, `VocabularyDialog`: các hộp thoại.
+- `TranscriptionWorker`, `DownloadWorker`, `VideoExportWorker`, `WaveformWorker`: chạy tác vụ dài trong `QThread`.
+- `NewProjectDialog`, `TranscribeDialog`, `RetranscribeDialog`, `VocabularyDialog`, `SettingsDialog` (v1.1): các hộp thoại.
+- `WelcomePanel`, `RecentCard` (v1.1): màn hình khởi động, thẻ dự án gần đây.
+- `FindReplaceBar` (v1.1): thanh tìm và thay thế.
+- `WaveformView` (v1.1): dải dạng sóng và khối phụ đề, kéo mép để đổi mốc.
+- `theme` (v1.1): bảng màu sáng/tối, QSS, biểu tượng; `ThemeMode` ∈ sáng, tối, theo Windows.
 - `RecentProjects`: danh sách dự án gần đây (QSettings).
 
 **Dịch vụ (`app/services`)**
@@ -39,7 +49,10 @@ Mã FR, NFR, BR, UC lấy từ `REQUIREMENTS.md`. Số liệu chốt ngày 21/12
 - `segmentation.build_cues`: thuật toán phân đoạn (hàm thuần, không phải lớp).
 - `EditingService`, `CueChange`: lập và áp dụng thay đổi trên dòng phụ đề.
 - `ValidationService`: kiểm tra 11 mã lỗi.
-- `ExportService`: xuất tệp qua `ISubtitleWriter`.
+- `ExportService`: xuất tệp qua `ISubtitleWriter` (SRT, VTT, ASS).
+- `ImportService` (v1.1): nhập SRT/VTT thành dòng `imported`.
+- `VideoExportService`, `IHardsubRenderer` (v1.1): xuất MP4 có phụ đề in sẵn.
+- `WaveformService`, `Waveform` (v1.1): đọc đỉnh sóng từ `cache/audio.wav`.
 - `CueTimeline`: tìm dòng theo thời điểm bằng tìm kiếm nhị phân.
 - `Services`: gói các dịch vụ cho giao diện.
 
@@ -48,13 +61,17 @@ Mã FR, NFR, BR, UC lấy từ `REQUIREMENTS.md`. Số liệu chốt ngày 21/12
 - `Segment`, `Word`: kết quả gốc của AI, bất biến.
 - `Cue`: dòng phụ đề, đối tượng duy nhất người dùng sửa.
 - `ValidationIssue`: một lỗi trên một dòng.
+- `rules.rule_problems`, `build_rules` (v1.1): kiểm tra giá trị quy tắc trong Cài đặt.
+- `search`: `SearchOptions`, `TextMatch`, `find_matches`, `replace_all_in_text` (v1.1): tìm/thay sau chuẩn hóa NFC.
 - `AppError`, `OperationCancelled`: lỗi có thông điệp tiếng Việt; tín hiệu hủy.
 
 **Hạ tầng (`app/infra`)**
-- `FfprobeAdapter`, `FfmpegAdapter`: đọc thông tin video, trích âm thanh.
+- `FfprobeAdapter`, `FfmpegAdapter`: đọc thông tin video, trích âm thanh, in phụ đề vào video (`burn_subtitles`, v1.1).
+- `waveform.read_peaks` (v1.1): đọc đỉnh sóng từ WAV bằng numpy.
 - `IAsrEngine`, `FasterWhisperEngine`: nhận dạng giọng nói, tải mô hình.
 - `IProjectRepository`, `SqliteProjectRepository`: lưu trữ dự án.
-- `ISubtitleWriter`, `SrtWriter`, `VttWriter`: ghi tệp phụ đề.
+- `ISubtitleWriter`, `SrtWriter`, `VttWriter`, `AssWriter` (v1.1): ghi tệp phụ đề.
+- `read_subtitle_file`, `parse_vtt` (v1.1), `parse_srt`: đọc tệp phụ đề để nhập.
 - `UndertheseaCompoundDetector`: tìm chỗ ngắt cắt đôi từ ghép.
 
 ## 4. Lược đồ CSDL v3 (`app/infra/storage/schema.sql`)
@@ -82,8 +99,8 @@ Mọi bảng có `id INTEGER PRIMARY KEY`. Dấu `?` là cột cho phép NULL. M
 | FR-02 | Hoàn thành | services/media_service.py | test_ffprobe_adapter.py | |
 | FR-03 | Hoàn thành | services/media_service.py | test_ui.py | Sai lệch thời lượng ≤ 100 ms |
 | FR-04 | Hoàn thành | infra/media/ffmpeg_adapter.py | test_ffmpeg_adapter.py | |
-| FR-05 | Một phần | infra/asr/faster_whisper_engine.py | test_faster_whisper_engine.py | Chọn được mô hình, ngôn ngữ, tự phát hiện. VAD luôn bật, không có tùy chọn |
-| FR-06 | Hoàn thành | ui/workers.py | test_ui.py | Hủy có thể chờ khoảng 10 s với mô hình lớn (TC-07) |
+| FR-05 | Hoàn thành | infra/asr/faster_whisper_engine.py | test_faster_whisper_engine.py | Chọn được mô hình, ngôn ngữ, tự phát hiện. v1.1: bật/tắt VAD ở Cài đặt (mặc định bật) |
+| FR-06 | Hoàn thành | ui/workers.py | test_ui.py | Hủy có thể chờ khoảng 10 s với mô hình lớn (TC-07: 9,6 s ở v1.1) |
 | FR-07 | Hoàn thành | services/segmentation.py | test_segmentation.py | |
 | FR-08 | Hoàn thành | ui/playback_controller.py | test_playback.py | |
 | FR-09 | Hoàn thành | domain/editing.py | test_editing.py | |
@@ -92,19 +109,21 @@ Mọi bảng có `id INTEGER PRIMARY KEY`. Dấu `?` là cột cho phép NULL. M
 | FR-12 | Hoàn thành | services/segmentation.py | test_segmentation.py | Theo xác suất từng từ |
 | FR-13 | Hoàn thành | services/validation.py | test_validation.py | |
 | FR-14 | Hoàn thành | services/export_service.py | test_subtitle_writers.py | |
-| FR-15 | Không làm | infra/subtitles/time_format.py | test_time_format.py | Mới có hàm định dạng mốc ASS, chưa có bộ ghi |
+| FR-15 | Hoàn thành | infra/subtitles/ass_writer.py | test_ass_writer.py | v1.1. Một kiểu mặc định, chỉnh font/cỡ/màu/viền ở Cài đặt |
 | FR-16 | Hoàn thành | infra/storage/sqlite_repository.py | test_sqlite_repository.py | |
-| FR-17 | Không làm | infra/subtitles/srt_parser.py | test_subtitle_writers.py | Bộ đọc SRT chỉ phục vụ đo WER, không có chức năng nhập |
-| FR-18 | Không làm | — | — | |
+| FR-17 | Hoàn thành | services/import_service.py | test_subtitle_import.py | v1.1. SRT/VTT, UTF-8 (có/không BOM), không phải UTF-8 thì đọc theo cp1258; tệp lỗi báo dòng lỗi đầu tiên, không nhập gì; hoàn tác được |
+| FR-18 | Hoàn thành | domain/search.py | test_search.py | v1.1. Ctrl+F / Ctrl+H; phân biệt hoa thường, nguyên từ; Thay tất cả là một bước hoàn tác |
 | FR-19 | Không làm | — | — | Có điểm mở rộng `IAsrEngine` |
-| FR-20 | Một phần | ui/main_window.py | test_ui.py | Chọn được thư mục mô hình; mô hình theo ngôn ngữ là lựa chọn gần nhất, chưa có màn hình cài đặt |
+| FR-20 | Hoàn thành | ui/dialogs/settings_dialog.py | test_ui.py, test_rules.py | v1.1. Hộp Cài đặt: thư mục mô hình, mô hình mặc định theo ngôn ngữ, VAD, giao diện, quy tắc phụ đề theo dự án, kiểu ASS |
 | FR-21 | Hoàn thành | domain/vocabulary.py | test_vocabulary.py | |
+| FR-22 | Hoàn thành | services/video_export_service.py | test_ffmpeg_adapter.py, test_services.py | v1.1. MP4 h264 + aac, chạy nền, hủy được, không để lại tệp dở |
 
-Tổng: 15 Hoàn thành, 2 Một phần, 4 Không làm (một mục Should là FR-15, ba mục Could). Ánh xạ BR và mã lỗi: `REQUIREMENTS.md`, khớp docstring `services/validation.py`.
+Tổng v1.1: 21 Hoàn thành, 0 Một phần, 1 Không làm (FR-19, Could) trên 22 yêu cầu. v1.0: 15 Hoàn thành, 2 Một phần, 4 Không làm.
+Không làm dịch phụ đề. Ánh xạ BR và mã lỗi: `REQUIREMENTS.md`, khớp docstring `services/validation.py`.
 
 ## 6. Số đo
 
-CSV nằm ở `docs/measurements/`, ảnh ở `docs/screenshots/`.
+CSV nằm ở `docs/measurements/`, ảnh ở `docs/screenshots/` (v1.1: `docs/screenshots/v1.1/`).
 
 | Số đo | Giá trị | Nguồn |
 |---|---|---|
@@ -115,16 +134,19 @@ CSV nằm ở `docs/measurements/`, ảnh ở `docs/screenshots/`.
 | WER không → có từ điển, clip bản tin | small 16,2% → 15,4%; turbo 7,7% → 9,2% | `20261220_224821_vi-baseline-ref2.csv`, `20261220_225101_vi-vocab-both-ref2.csv` |
 | Ngắt dòng giữa từ ghép | 7 → 0 trên 27 dòng phụ đề hai dòng chữ | `scripts/compound_breaks.py`, devlog D1 |
 | Lệch hiển thị phụ đề (NFR-03) | sớm 3–13 ms, trung bình 8,1 ms | devlog Vòng 2, C2 |
-| Luồng giao diện khi nhận dạng (NFR-01) | trả lời ≤ 1 ms, 88 lần đo | TC-06 |
-| Hủy nhận dạng với turbo | 10,5 s; đo lại 10,2 s | TC-07 |
-| Cửa sổ hiện sau khi mở .exe | 0,66–1,10 s, trung vị 0,87 s | devlog E1 |
-| Dung lượng gói | 852 MB; nén zip 331 MB; chưa gồm mô hình | devlog E1 |
+| Luồng giao diện khi nhận dạng (NFR-01) | v1.1: trung vị 0,6 ms, tối đa 2 ms, 174 lần đo (v1.0: ≤ 1 ms, 88 lần) | TC-06 |
+| Luồng giao diện khi xuất video | tối đa 2 ms | TC-31 |
+| Xuất video có phụ đề, clip 41 s 1080p60 | 7,8 s | TC-31 |
+| Hủy nhận dạng với turbo | v1.0: 10,5 s, đo lại 10,2 s; v1.1: 9,6 s | TC-07 |
+| Cửa sổ hiện sau khi mở .exe | v1.1: 0,63–0,79 s, trung vị 0,72 s (5 lần); v1.0: 0,66–1,10 s, trung vị 0,87 s | devlog |
+| Dung lượng gói | v1.1: 852 MB, nén zip 332 MB (v1.0: 852 / 331 MB); chưa gồm mô hình | devlog |
 | Sửa tay kết quả turbo, clip 41 s | 7 thao tác, 100 s; WER 7,7% → 1,5% | devlog Vòng 2 |
-| Ca kiểm thử trên .exe | 24 ca: 23 Đạt, 1 Đạt có hạn chế (TC-07) | `docs/TEST_CASES.md` |
+| Ca kiểm thử trên .exe | v1.1: 33 ca, 32 Đạt (3 ca sau khi sửa lỗi L11–L13), 1 Đạt có hạn chế (TC-07). v1.0: 24 ca, 23 Đạt, 1 Đạt có hạn chế | `docs/TEST_CASES.md` |
 
 - **Thời gian làm phụ đề: chưa đo so sánh với làm thủ công.**
 - Clip `vietnamese` với turbo: 7,7% ở Vòng 2, 6,9% ở Vòng 3, vì bản chép chuẩn đổi "knock-out" thành "nốc ao". Không so chéo hai bộ số.
-- Lỗi còn lại: L10, Ctrl+Z không tác dụng khi con trỏ ở ô giờ (`docs/TEST_CASES.md`).
+- Lỗi đã biết: không còn lỗi mở. L10 (Ctrl+Z ở ô giờ) đã sửa ở v1.1; L11–L13 phát hiện và sửa khi chạy TC v1.1.
+- v1.1 không đo lại WER/RTF: bộ nhận dạng, tham số mặc định và thuật toán phân đoạn không đổi.
 - Ca kiểm thử chạy tự động trên `SubStudio.exe` thật, không phải người bấm tay.
 - Tập thử 4 clip chỉ có 2 nội dung, đều là giọng đọc; clip ồn được trộn từ clip giọng Bắc. Chưa có hội thoại hay giọng miền Nam.
 - Bản chép chuẩn của hai clip mới có vài chỗ nghi chưa đúng lời nói; giữ nguyên theo quyết định, không đo lại.

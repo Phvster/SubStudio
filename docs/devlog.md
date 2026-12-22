@@ -415,3 +415,14 @@
   giữ ≥ 100 ms, không quá cuối video; chồng lấn để bảng kiểm tra báo.
 - Lỗi gặp: QThread đã `deleteLater` khi xong nhưng cửa sổ còn giữ tham chiếu → đóng cửa sổ gọi `quit()` trên đối tượng đã
   hủy (RuntimeError). Sửa: xóa tham chiếu trong slot `finished`. 610 test xanh.
+
+## 2026-12-22 — v1.1 đóng băng tính năng: chạy lại TC trên .exe, ca mới, số đo, ảnh
+- Chạy tự động TC-01…TC-24 và 9 ca mới TC-25…TC-33 (màn hình khởi động, quy tắc, VAD + mô hình mặc định, tìm/thay, nhập,
+  ASS trên VLC, xuất video + hủy, giao diện tối, dạng sóng) trên `.exe` v1.1, QSettings máy được xóa trước để giống máy mới.
+  33 ca: 32 Đạt, 1 Đạt có hạn chế (TC-07, hủy turbo 9,6 s). TC-05 tải trọn bằng `tiny` (75 MB) thay cho turbo cho nhanh.
+- Lỗi lộ ra và đã sửa: L11 hủy ffmpeg phải chờ chạy hết (có từ v1.0); L12 mở F7 đẩy cửa sổ cao 798 px > màn hình;
+  L13 nút ô số trong Cài đặt vẽ hỏng do QSS + CPS ghi "17.0" → bỏ QSS cho ô số, đặt locale tiếng Việt. L10 cũng sửa luôn.
+- Số đo v1.1: cửa sổ hiện 0,63–0,79 s (trung vị 0,72 s); gói 852 MB, zip 332 MB; xuất video 41 s 1080p60 mất 7,8 s, luồng
+  giao diện ≤ 2 ms; 614 test; mã ứng dụng 9383 dòng (v1.0: 6894). Không đo lại WER/RTF vì nhận dạng không đổi.
+- Ảnh báo cáo chụp lại bằng `scripts/chup_giao_dien.py --full` (dữ liệu tạm, đường dẫn được che "…", video crop); Hình 4.14
+  đánh số lại 5 vùng trên ảnh v1.1. Cập nhật `TEST_CASES.md`, `FACTS.md`.
