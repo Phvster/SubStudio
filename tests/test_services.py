@@ -303,7 +303,7 @@ def test_export_without_cues(env) -> None:
 def test_export_unknown_format(env, video: Path) -> None:
     _service(env, FakeAsrEngine()).run(env["ctx"], "small", "vi")
     with pytest.raises(AppError, match="chưa được hỗ trợ"):
-        ExportService().export(env["ctx"], "ass")
+        ExportService().export(env["ctx"], "sub")  # v1.1: ASS đã được hỗ trợ
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Quyền ghi kiểu Windows")

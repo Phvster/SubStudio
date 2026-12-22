@@ -1,4 +1,4 @@
-"""Xuất phụ đề của dự án ra tệp SRT/VTT."""
+"""Xuất phụ đề của dự án ra tệp SRT/VTT/ASS (ASS từ v1.1, A5)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 
 from app.domain.errors import AppError
+from app.domain.models import SubtitleStyle
+from app.infra.subtitles.ass_writer import AssWriter
 from app.infra.subtitles.srt_writer import SrtWriter
 from app.infra.subtitles.vtt_writer import VttWriter
 from app.infra.subtitles.writer import ISubtitleWriter
@@ -30,7 +32,8 @@ def safe_filename(name: str, fallback: str = "phu_de") -> str:
 
 class ExportService:
     def __init__(self, writers: Mapping[str, ISubtitleWriter] | None = None) -> None:
-        self._writers: dict[str, ISubtitleWriter] = dict(writers or {"srt": SrtWriter(), "vtt": VttWriter()})
+        default: dict[str, ISubtitleWriter] = {"srt": SrtWriter(), "vtt": VttWriter(), "ass": AssWriter()}
+        self._writers: dict[str, ISubtitleWriter] = dict(writers or default)
 
     @property
     def formats(self) -> list[str]:
@@ -47,8 +50,11 @@ class ExportService:
         default = self.default_path(ctx, fmt)
         return default.with_name(f"{default.stem}_truoc-nhan-dang-lai_{now:%Y%m%d-%H%M%S}{default.suffix}")
 
-    def export(self, ctx: ProjectContext, fmt: str, dst: Path | None = None) -> Path:
+    def export(self, ctx: ProjectContext, fmt: str, dst: Path | None = None, style: SubtitleStyle | None = None) -> Path:
+        """``style``: kiểu Default của tệp ASS (bỏ qua với SRT/VTT)."""
         writer = self._writer(fmt)
+        if style is not None and isinstance(writer, AssWriter):
+            writer = AssWriter(style)
         cues = ctx.repo.list_cues()
         if not cues:
             raise AppError("Dự án chưa có phụ đề để xuất. Hãy tạo phụ đề trước.", detail="list_cues() rỗng")

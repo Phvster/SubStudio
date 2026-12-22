@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.domain.errors import AppError
-from app.domain.models import Cue, SegmentationRules, Severity, ValidationIssue
+from app.domain.models import Cue, SegmentationRules, Severity, SubtitleStyle, ValidationIssue
 from app.domain.search import TextMatch, find_matches, next_match_index, replace_at
 from app.services.container import Services
 from app.services.import_service import IMPORT_FILTER
@@ -316,6 +316,7 @@ class MainWindow(QMainWindow):
         self._act_import_subs = self._action(file_menu, "&Nhập phụ đề (SRT/VTT)…", self.import_subtitles_dialog, "Ctrl+I")
         self._act_export_srt = self._action(file_menu, "Xuất &SRT…", lambda: self.export_dialog("srt"), "Ctrl+E")
         self._act_export_vtt = self._action(file_menu, "Xuất &VTT…", lambda: self.export_dialog("vtt"), "Ctrl+Shift+E")
+        self._act_export_ass = self._action(file_menu, "Xuất &ASS…", lambda: self.export_dialog("ass"))
         file_menu.addSeparator()
         self._action(file_menu, "&Thoát", self.close, QKeySequence.StandardKey.Quit)
 
@@ -388,12 +389,13 @@ class MainWindow(QMainWindow):
         export_menu = QMenu(self)
         export_menu.addAction(self._act_export_srt)
         export_menu.addAction(self._act_export_vtt)
+        export_menu.addAction(self._act_export_ass)
         self._export_btn = QToolButton(self)
         self._export_btn.setText("Xuất")
         self._export_btn.setMenu(export_menu)
         self._export_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._export_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._export_btn.setToolTip("Xuất phụ đề: SRT (Ctrl+E) · VTT (Ctrl+Shift+E)")
+        self._export_btn.setToolTip("Xuất phụ đề: SRT (Ctrl+E) · VTT (Ctrl+Shift+E) · ASS")
         # Nút "Kiểm tra" riêng (nhãn ngắn), đồng bộ hai chiều với việc ẩn/hiện bảng kiểm tra.
         self._act_check = QAction("Kiểm tra", self)
         self._act_check.setCheckable(True)
@@ -556,6 +558,7 @@ class MainWindow(QMainWindow):
         self._export_btn.setEnabled(has_cues and not running)
         self._act_export_srt.setEnabled(has_cues and not running)
         self._act_export_vtt.setEnabled(has_cues and not running)
+        self._act_export_ass.setEnabled(has_cues and not running)
 
         n = self._model.rowCount()
         if n:
@@ -1449,7 +1452,8 @@ class MainWindow(QMainWindow):
             return None
         ctx = self._ctx
         result: list[Path] = []
-        if not self._guard(lambda: result.append(self._services.export.export(ctx, fmt, dst))):
+        style = self.subtitle_style if fmt == "ass" else None
+        if not self._guard(lambda: result.append(self._services.export.export(ctx, fmt, dst, style))):
             return None
         self._set_status(f"Đã xuất: {result[0]}")
         return result[0]
@@ -1471,6 +1475,28 @@ class MainWindow(QMainWindow):
     # ---------------------------------------------------------------- hộp thoại Cài đặt (v1.1, A2)
 
     @property
+    def subtitle_style(self) -> SubtitleStyle:
+        """Kiểu ASS / phụ đề in vào video (QSettings ``style/…``); giá trị hỏng → mặc định."""
+        d = SubtitleStyle()
+        v = self._settings.value
+        try:
+            return SubtitleStyle(
+                font_name=str(v("style/font", d.font_name)), font_size=int(v("style/size", d.font_size)),
+                primary_color=str(v("style/color", d.primary_color)),
+                outline_color=str(v("style/outline_color", d.outline_color)),
+                outline_width=float(v("style/outline", d.outline_width)), bold=_as_bool(v("style/bold"), d.bold),
+            )  # fmt: skip
+        except (TypeError, ValueError):
+            logger.warning("Kiểu phụ đề trong cài đặt không hợp lệ, dùng mặc định")
+            return d
+
+    def _save_style(self, style: SubtitleStyle) -> None:
+        for key, value in (("font", style.font_name), ("size", style.font_size), ("color", style.primary_color),
+                           ("outline_color", style.outline_color), ("outline", style.outline_width),
+                           ("bold", style.bold)):  # fmt: skip
+            self._settings.setValue(f"style/{key}", value)
+
+    @property
     def vad_filter(self) -> bool:
         return _as_bool(self._settings.value(VAD_KEY), True)
 
@@ -1481,6 +1507,7 @@ class MainWindow(QMainWindow):
             models={key: self.model_for_language(None if key == "auto" else key) for key, _ in MODEL_LANGUAGES},
             vad_filter=self.vad_filter,
             rules=self._ctx.project.rules if self._ctx is not None else None,
+            style=self.subtitle_style,
         )
 
     def settings_dialog(self) -> None:
@@ -1502,6 +1529,7 @@ class MainWindow(QMainWindow):
         for key, name in values.models.items():
             self._settings.setValue(_model_key(None if key == "auto" else key), name)
         self._settings.setValue(VAD_KEY, values.vad_filter)
+        self._save_style(values.style)
         self._settings.sync()
         if values.rules is not None and self._ctx is not None and values.rules != self._ctx.project.rules:
             ctx, rules = self._ctx, values.rules

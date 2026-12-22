@@ -2,6 +2,7 @@
 
 * Chung: chủ đề, thư mục mô hình, mô hình mặc định theo ngôn ngữ (QSettings).
 * Nhận dạng: bật/tắt lọc VAD (mặc định bật — số đo WER/RTF ở báo cáo đo với VAD bật).
+* Kiểu phụ đề (v1.1, A5): font, cỡ, màu chữ, viền của kiểu "Default" khi xuất ASS / in phụ đề vào video (QSettings).
 * Quy tắc phụ đề của dự án đang mở: 7 tham số, kiểm tra như ràng buộc CHECK của bảng ``project``, nút "Về mặc định
   Netflix". Không chia lại dòng phụ đề — quy tắc dùng cho kiểm tra lỗi ngay và cho lần nhận dạng sau.
 """
@@ -11,13 +12,16 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFontComboBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -29,7 +33,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.domain.models import SegmentationRules
+from app.domain.models import SegmentationRules, SubtitleStyle
 from app.domain.rules import NETFLIX_RULES, RULE_LABELS, build_rules, rule_problems
 from app.ui.formatting import MODEL_CHOICES
 from app.ui.theme import THEME_LABELS, ThemeMode, set_role
@@ -48,6 +52,7 @@ class SettingsValues:
     models: dict[str, str] = field(default_factory=dict)  # "vi"/"en"/"auto" → tên mô hình
     vad_filter: bool = True
     rules: SegmentationRules | None = None  # None = chưa mở dự án
+    style: SubtitleStyle = field(default_factory=SubtitleStyle)
 
 
 class SettingsDialog(QDialog):
@@ -96,6 +101,47 @@ class SettingsDialog(QDialog):
         asr_layout.addWidget(note)
         asr_layout.addStretch(1)
         self.tabs.addTab(asr, "Nhận dạng")
+
+        # ---------------- Kiểu phụ đề (ASS, phụ đề in vào video)
+        style_tab = QWidget()
+        style_form = QFormLayout(style_tab)
+        st = values.style
+        self.font_box = QFontComboBox()
+        self.font_box.setCurrentFont(QFont(st.font_name))
+        self.font_box.setEditText(st.font_name)  # giữ đúng tên đã lưu kể cả khi máy này không có font đó
+        self.font_size = QSpinBox()
+        self.font_size.setRange(8, 200)
+        self.font_size.setValue(st.font_size)
+        self.font_size.setSuffix(" (khung 1080 dòng)")
+        self.bold = QCheckBox("Chữ đậm")
+        self.bold.setChecked(st.bold)
+        self.outline = QDoubleSpinBox()
+        self.outline.setRange(0.0, 10.0)
+        self.outline.setSingleStep(0.5)
+        self.outline.setDecimals(1)
+        self.outline.setValue(st.outline_width)
+        self.primary_btn = QPushButton()
+        self.outline_btn = QPushButton()
+        self._colors = {"primary": st.primary_color, "outline": st.outline_color}
+        self.primary_btn.clicked.connect(lambda: self._pick_color("primary"))
+        self.outline_btn.clicked.connect(lambda: self._pick_color("outline"))
+        self.style_preview = QLabel("Xem trước: Tự cố xảy ra khi hiệp 3")
+        self.style_preview.setMinimumHeight(56)
+        for w in (self.font_box, self.font_size, self.bold, self.outline):
+            signal = getattr(w, "currentFontChanged", None) or getattr(w, "valueChanged", None) or w.toggled
+            signal.connect(self._update_preview)
+        style_reset = QPushButton("Về kiểu mặc định")
+        style_reset.clicked.connect(lambda: self.set_style(SubtitleStyle()))
+        style_form.addRow("Font", self.font_box)
+        style_form.addRow("Cỡ chữ", self.font_size)
+        style_form.addRow("", self.bold)
+        style_form.addRow("Màu chữ", self.primary_btn)
+        style_form.addRow("Màu viền", self.outline_btn)
+        style_form.addRow("Độ dày viền", self.outline)
+        style_form.addRow(self.style_preview)
+        style_form.addRow(style_reset)
+        self._update_preview()
+        self.tabs.addTab(style_tab, "Kiểu phụ đề")
 
         # ---------------- Quy tắc phụ đề
         rules_tab = QWidget()
@@ -170,6 +216,41 @@ class SettingsDialog(QDialog):
         for key, spin in self.rule_inputs.items():
             spin.setValue(getattr(NETFLIX_RULES, key))
 
+    # ------------------------------------------------------------ kiểu phụ đề
+
+    def _pick_color(self, key: str) -> None:
+        color = QColorDialog.getColor(QColor(self._colors[key]), self, "Chọn màu")
+        if color.isValid():
+            self._colors[key] = color.name().upper()
+            self._update_preview()
+
+    def set_style(self, style: SubtitleStyle) -> None:
+        self.font_box.setCurrentFont(QFont(style.font_name))
+        self.font_box.setEditText(style.font_name)
+        self.font_size.setValue(style.font_size)
+        self.bold.setChecked(style.bold)
+        self.outline.setValue(style.outline_width)
+        self._colors = {"primary": style.primary_color, "outline": style.outline_color}
+        self._update_preview()
+
+    def style(self) -> SubtitleStyle:
+        return SubtitleStyle(
+            font_name=self.font_box.currentText().strip() or SubtitleStyle().font_name, font_size=self.font_size.value(),
+            primary_color=self._colors["primary"].upper(), outline_color=self._colors["outline"].upper(),
+            outline_width=round(self.outline.value(), 1), bold=self.bold.isChecked(),
+        )  # fmt: skip
+
+    def _update_preview(self, *_args: object) -> None:
+        for btn, key in ((self.primary_btn, "primary"), (self.outline_btn, "outline")):
+            btn.setText(self._colors[key])
+            btn.setStyleSheet(f"background: {self._colors[key]}; color: {_readable_on(self._colors[key])};")
+        st = self.style()
+        weight = 700 if st.bold else 400
+        self.style_preview.setStyleSheet(
+            f"background: #3a3a3a; color: {st.primary_color}; font-family: '{st.font_name}'; font-size: 20px; "
+            f"font-weight: {weight}; padding: 8px; border: {max(1, round(st.outline_width))}px solid {st.outline_color};"
+        )
+
     # ------------------------------------------------------------ kết quả
 
     def _browse_models_dir(self) -> None:
@@ -185,9 +266,15 @@ class SettingsDialog(QDialog):
             models={key: box.currentData() for key, box in self.model_boxes.items()},
             vad_filter=self.vad.isChecked(),
             rules=rules,
+            style=self.style(),
         )
 
     def accept(self) -> None:
         if self.problems():
             return
         super().accept()
+
+
+def _readable_on(hex_color: str) -> str:
+    c = QColor(hex_color)
+    return "#000000" if (0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()) > 140 else "#FFFFFF"

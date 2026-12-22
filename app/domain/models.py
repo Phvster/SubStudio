@@ -210,3 +210,28 @@ class ProjectSummary:
     video_name: str | None
     duration_ms: int | None
     cue_count: int
+
+
+@dataclass(frozen=True)
+class SubtitleStyle:
+    """Kiểu "Default" của tệp ASS và của phụ đề in sẵn vào video (v1.1, A5/A6). Màu dạng ``#RRGGBB``.
+
+    Cỡ chữ theo khung chuẩn 1920×1080 (``PlayResY = 1080``) — trình phát tự co giãn theo video thật."""
+
+    font_name: str = "Arial"
+    font_size: int = 60
+    primary_color: str = "#FFFFFF"
+    outline_color: str = "#000000"
+    outline_width: float = 3.0
+    bold: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.font_name.strip():
+            raise ValueError("font_name không được rỗng")
+        if not 8 <= self.font_size <= 200:
+            raise ValueError("font_size phải trong 8..200")
+        if not 0 <= self.outline_width <= 10:
+            raise ValueError("outline_width phải trong 0..10")
+        for color in (self.primary_color, self.outline_color):
+            if len(color) != 7 or color[0] != "#" or any(ch not in "0123456789abcdefABCDEF" for ch in color[1:]):
+                raise ValueError(f"Màu không hợp lệ: {color!r}")

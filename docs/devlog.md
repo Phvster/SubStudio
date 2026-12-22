@@ -387,3 +387,11 @@
   nhận dạng lại (tùy chọn xuất SRT trước); xong chạy kiểm tra lỗi ngay, có lỗi nghiêm trọng thì mở bảng kiểm tra.
 - Lỗi gặp: dòng ngược giờ làm hỏng giao dịch vì bảng `cue` có CHECK `end_ms > start_ms` → bộ đọc từ chối ngay, báo
   "Dòng N: thời điểm kết thúc phải sau…" (không đổi lược đồ). Phím mới: Ctrl+I. 584 test xanh.
+
+## 2026-12-22 — v1.1 A5: Xuất ASS kiểu mặc định (FR-15)
+- `AssWriter` (cài đặt `ISubtitleWriter`): PlayRes 1920×1080, một kiểu "Default" (font, cỡ, màu chữ, màu viền, độ dày viền,
+  đậm), mốc `H:MM:SS.cc`, xuống dòng `\N`. `{ } \` trong chữ đổi sang ký tự toàn độ rộng để không thành lệnh ASS.
+- Kiểu lưu QSettings `style/*` (domain `SubtitleStyle` có kiểm tra hợp lệ; giá trị hỏng → mặc định), chỉnh ở thẻ
+  "Kiểu phụ đề" của Cài đặt; A6 dùng lại cho phụ đề in vào video. `ExportService.export(..., style=)`.
+- Lỗi gặp: QFontComboBox thay "Arial" bằng font khác trên máy không có font đó → giữ nguyên tên đã lưu bằng `setEditText`.
+  Kiểm tra mở trên VLC: để vào ca kiểm thử lúc đóng băng.

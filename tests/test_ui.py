@@ -1216,3 +1216,39 @@ def test_import_into_empty_project_does_not_ask(h, vn_dir: Path, video: Path) ->
     srt = vn_dir / "ok.srt"
     srt.write_text("1\n00:00:01,000 --> 00:00:02,000\nmột\n", encoding="utf-8")
     assert w.import_subtitles(srt) and w.cue_model.rowCount() == 1
+
+
+# ---------------------------------------------------------------- v1.1 A5: xuất ASS
+
+
+def test_export_ass_uses_saved_style(h, vn_dir: Path, video: Path) -> None:
+    from dataclasses import replace
+
+    from app.domain.models import SubtitleStyle
+
+    w = _with_cues(h, vn_dir, video)
+    style = SubtitleStyle("Segoe UI", 70, "#FFFF00", "#101010", 2.0, True)
+    assert w.apply_settings(replace(w.current_settings(), style=style))
+    assert w.subtitle_style == style
+    out = w.export("ass", vn_dir / "xuất" / "phụ đề.ass")
+    text = out.read_text(encoding="utf-8")
+    assert "Style: Default,Segoe UI,70,&H0000FFFF" in text and text.count("Dialogue:") == w.cue_model.rowCount()
+
+
+def test_settings_style_tab_round_trip(qapp) -> None:
+    from app.domain.models import SubtitleStyle
+    from app.ui.dialogs.settings_dialog import SettingsDialog, SettingsValues
+    from app.ui.theme import ThemeMode
+
+    st = SubtitleStyle("Arial", 64, "#00FF00", "#000000", 4.0, False)
+    d = SettingsDialog(SettingsValues(ThemeMode.LIGHT, Path("m"), style=st))
+    assert d.values().style == st
+    d.set_style(SubtitleStyle())
+    assert d.values().style == SubtitleStyle()
+
+
+def test_broken_style_setting_falls_back(h) -> None:
+    h.settings.setValue("style/size", "rất to")
+    from app.domain.models import SubtitleStyle
+
+    assert h.win.subtitle_style == SubtitleStyle()
