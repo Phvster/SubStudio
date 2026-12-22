@@ -103,3 +103,52 @@ def test_extract_audio_from_fake_file(fake_mp4: Path, vn_dir: Path) -> None:
     with pytest.raises(AppError, match="Không tách được âm thanh"):
         FfmpegAdapter().extract_audio(fake_mp4, dst)
     assert not dst.exists() and _no_leftovers(vn_dir)
+
+
+# ---------- v1.1 A6: in phụ đề vào video (hardsub) ----------
+
+
+def test_subtitle_filter_only_accepts_safe_names() -> None:
+    from app.infra.media.ffmpeg_adapter import subtitle_filter
+
+    assert subtitle_filter() == "ass=subs.ass"
+    for bad in ("C:\\x.ass", "phụ đề.ass", "a b.ass", "a'b.ass", "a,b.ass"):
+        with pytest.raises(ValueError):
+            subtitle_filter(bad)
+
+
+@pytest.mark.integration
+def test_burn_subtitles_with_vietnamese_paths(make_media, vn_dir: Path) -> None:
+    """Đường dẫn video vào/ra và tệp phụ đề đều có dấu tiếng Việt, khoảng trắng, dấu nháy, dấu phẩy."""
+    import subprocess
+
+    from app.domain.models import Cue
+    from app.infra.subtitles.ass_writer import AssWriter
+
+    src = make_media("video gốc có dấu.mp4", seconds=2.0)
+    ass_dir = vn_dir / "thư mục 'phụ đề', tạm"
+    ass_dir.mkdir()
+    ass = ass_dir / "phụ đề; bản [1] =x.ass"
+    AssWriter().write([Cue(1, 0, 1_500, "Xin chào Việt Nam")], ass)
+    dst = vn_dir / "xuất ra" / "video có phụ đề.mp4"
+    progress: list[float] = []
+    FfmpegAdapter().burn_subtitles(src, ass, dst, on_progress=progress.append, duration_ms=2000)
+    assert dst.is_file() and dst.stat().st_size > 1000 and _no_leftovers(dst.parent)
+    assert progress and progress[-1] == 1.0
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", str(dst)],
+                         capture_output=True, text=True, check=True).stdout.split()  # fmt: skip
+    assert out[:2] == ["h264", "aac"]
+
+
+@pytest.mark.integration
+def test_burn_subtitles_cancel_leaves_nothing(make_media, vn_dir: Path) -> None:
+    from app.domain.models import Cue
+    from app.infra.subtitles.ass_writer import AssWriter
+
+    src = make_media("dài hơn.mp4", seconds=20.0)
+    ass = vn_dir / "a.ass"
+    AssWriter().write([Cue(1, 0, 1_500, "x")], ass)
+    dst = vn_dir / "hủy" / "out.mp4"
+    with pytest.raises(OperationCancelled):
+        FfmpegAdapter().burn_subtitles(src, ass, dst, should_cancel=lambda: True, duration_ms=20_000)
+    assert not dst.exists() and _no_leftovers(dst.parent)

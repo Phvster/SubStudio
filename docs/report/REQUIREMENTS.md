@@ -24,6 +24,7 @@
 | FR-19 | Nhận dạng qua dịch vụ trực tuyến | Could |
 | FR-20 | Cài đặt: thư mục mô hình, mô hình mặc định theo ngôn ngữ | Should |
 | FR-21 | Từ điển dự án (tên riêng, thuật ngữ) gợi ý cho mô hình | Should |
+| FR-22 | Xuất video có phụ đề in sẵn (hardsub MP4), chạy nền, hủy được (v1.1) | Could |
 
 ## NFR — Yêu cầu phi chức năng
 NFR-01 UI không đơ khi xử lý · NFR-02 RTF mô hình mặc định ≤ 1 trên máy chuẩn · NFR-03 lệch hiển thị phụ đề ≤ 200 ms ·
@@ -57,7 +58,7 @@ NFR-08 Windows 10/11, chỉ CPU · NFR-09 tách lớp, logic thuần có unit te
 | UC05 | Biên tập nội dung (sửa, thêm, xóa, tách, gộp) | — | FR-09 |
 | UC06 | Điều chỉnh thời gian | extend: Đặt mốc theo vị trí phát | FR-10 |
 | UC07 | Kiểm tra lỗi phụ đề | extend: Nới thời gian, Sửa chồng lấn | FR-13 |
-| UC08 | Xuất phụ đề | include: Kiểm tra lỗi phụ đề | FR-14, 15 |
+| UC08 | Xuất phụ đề | include: Kiểm tra lỗi phụ đề; extend: Xuất video có phụ đề (v1.1) | FR-14, 15, 22 |
 | UC09 | Hoàn tác / làm lại | — | FR-11 |
 | UC10 | Cấu hình ứng dụng | — | FR-20 |
 | UC11 | Quản lý từ điển dự án | — | FR-21 |

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import wave
 from collections.abc import Callable
 from pathlib import Path
@@ -131,3 +133,26 @@ class FakeAsrEngine:
             if should_cancel is not None and should_cancel():
                 raise OperationCancelled()
         return out, AsrInfo(self.name, model_name, language or self.language, 0.95, end, {**self.params(), **extra})
+
+
+class FakeHardsubRenderer:
+    """Thay ffmpeg khi test xuất video (v1.1, A6): ghi lại tệp ASS nhận được; ``block=True`` → chờ tới khi bị hủy."""
+
+    def __init__(self, block: bool = False) -> None:
+        self.block = block
+        self.calls: list[dict] = []
+        self.started = threading.Event()
+
+    def burn_subtitles(self, src, subtitle, dst, on_progress=None, should_cancel=None, duration_ms=None) -> None:
+        self.calls.append({"src": Path(src), "ass": Path(subtitle).read_text(encoding="utf-8"), "dst": Path(dst)})
+        self.started.set()
+        if on_progress:
+            on_progress(0.5)
+        while self.block:
+            if should_cancel and should_cancel():
+                raise OperationCancelled()
+            time.sleep(0.01)
+        Path(dst).parent.mkdir(parents=True, exist_ok=True)
+        Path(dst).write_bytes(b"mp4")
+        if on_progress:
+            on_progress(1.0)

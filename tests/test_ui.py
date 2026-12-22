@@ -1252,3 +1252,75 @@ def test_broken_style_setting_falls_back(h) -> None:
     from app.domain.models import SubtitleStyle
 
     assert h.win.subtitle_style == SubtitleStyle()
+
+
+# ---------------------------------------------------------------- v1.1 A6: xuất video có phụ đề (hardsub)
+
+
+def _video_harness(h, renderer) -> None:
+    from app.services.video_export_service import VideoExportService
+
+    base = h.factory
+
+    def factory(models_dir: Path) -> Services:
+        from dataclasses import replace
+
+        return replace(base(models_dir), video_export=VideoExportService(renderer))
+
+    h.factory = factory  # type: ignore[method-assign]
+
+
+def test_video_export_runs_in_background_and_reports(qapp, tmp_path: Path, vn_dir: Path, video: Path) -> None:
+    from tests.fakes import FakeHardsubRenderer
+
+    harness = Harness(tmp_path)
+    renderer = FakeHardsubRenderer()
+    _video_harness(harness, renderer)
+    w = harness.window(tmp_path)
+    shown: list[Path] = []
+    w._show_exported = lambda out, title: shown.append(out)  # type: ignore[method-assign]
+    try:
+        assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+        assert w.start_transcription("small", None)
+        wait_until(lambda: not w.is_running)
+        w.fix_overlaps()
+        w.revalidate_now()
+        harness.confirm_answer = True  # cảnh báo (nếu có) → vẫn xuất
+        dst = vn_dir / "xuất" / "video có phụ đề.mp4"
+        assert w.start_video_export(dst)
+        assert w.is_running and not w._act_export_srt.isEnabled()  # khóa sửa/xuất khi đang chạy
+        wait_until(lambda: not w.is_running)
+        assert shown == [dst] and dst.read_bytes() == b"mp4"
+        assert "Đã xuất video" in w._status_label.text()
+    finally:
+        w.close()
+
+
+def test_video_export_cancel_and_blocked_by_critical(qapp, tmp_path: Path, vn_dir: Path, video: Path) -> None:
+    from tests.fakes import FakeHardsubRenderer
+
+    harness = Harness(tmp_path)
+    renderer = FakeHardsubRenderer(block=True)
+    _video_harness(harness, renderer)
+    w = harness.window(tmp_path)
+    w._show_exported = lambda out, title: pytest.fail("không được báo xong")  # type: ignore[method-assign]
+    try:
+        assert w.create_project(vn_dir / "Dự án A", "Dự án A", video)
+        assert w.start_transcription("small", None)
+        wait_until(lambda: not w.is_running)
+        harness.confirm_answer = True
+        assert w.start_video_export(vn_dir / "a.mp4")
+        assert renderer.started.wait(5)
+        w.cancel_transcription()
+        assert w._status_label.text() == "Đang dừng xuất video…"
+        wait_until(lambda: not w.is_running)
+        assert "Đã hủy xuất video" in w._status_label.text() and not (vn_dir / "a.mp4").exists()
+        # Lỗi nghiêm trọng (dòng rỗng) → chặn, không chạy ffmpeg.
+        cue = w.cue_model.cue_at(0)
+        w.cue_editor.set_cue(cue)
+        assert w.commit_text("   ")
+        calls = len(renderer.calls)
+        assert not w.start_video_export(vn_dir / "b.mp4")
+        assert len(renderer.calls) == calls and any("lỗi nghiêm trọng" in e for e in harness.errors)
+    finally:
+        w.close()

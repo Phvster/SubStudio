@@ -395,3 +395,13 @@
   "Kiểu phụ đề" của Cài đặt; A6 dùng lại cho phụ đề in vào video. `ExportService.export(..., style=)`.
 - Lỗi gặp: QFontComboBox thay "Arial" bằng font khác trên máy không có font đó → giữ nguyên tên đã lưu bằng `setEditText`.
   Kiểm tra mở trên VLC: để vào ca kiểm thử lúc đóng băng.
+
+## 2026-12-22 — v1.1 A6: Xuất video có phụ đề in sẵn (FR-22, Could, extend của UC08)
+- `VideoExportService`: cue → ASS tạm (cùng `AssWriter` + kiểu ở Cài đặt) → `FfmpegAdapter.burn_subtitles` (libx264 veryfast
+  crf 20, AAC 160k, `+faststart`), ghi `.part` rồi đổi tên; luôn đuôi .mp4; không cho ghi đè video gốc.
+- Bẫy đường dẫn trong chuỗi bộ lọc trên Windows: KHÔNG đưa đường dẫn vào `-vf`. Chép ASS vào thư mục tạm riêng với tên ASCII
+  `subs.ass`, chạy ffmpeg với `cwd` = thư mục đó → bộ lọc chỉ là `ass=subs.ass` (`subtitle_filter` từ chối tên không an toàn).
+  Test tích hợp với video/ASS/đầu ra ở thư mục có dấu, khoảng trắng, nháy đơn, dấu phẩy, ngoặc vuông: đạt.
+- Vòng chạy ffmpeg (tiến trình, hủy, dọn `.part`) tách thành `_run` dùng chung với tách âm thanh. Chạy nền bằng
+  `VideoExportWorker` (dùng chung chỗ "một tác vụ nền" với nhận dạng → khóa sửa/xuất khi đang chạy, nút Hủy cũ).
+- Chặn khi còn lỗi nghiêm trọng như xuất SRT. Thử nhanh 3 s clip mẫu: chữ tiếng Việt hiện đúng. Phím: Ctrl+Alt+E. 602 test xanh.

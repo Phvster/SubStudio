@@ -1,9 +1,12 @@
-"""Tách âm thanh bằng ffmpeg: WAV 16 kHz, mono, pcm_s16le (đầu vào chuẩn của Whisper)."""
+"""Gọi ffmpeg: tách âm thanh WAV 16 kHz mono pcm_s16le (đầu vào chuẩn của Whisper); từ v1.1 (A6) còn in phụ đề vào video
+(hardsub MP4, bộ lọc ``ass`` của libass)."""
 
 from __future__ import annotations
 
 import logging
+import shutil
 import subprocess
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -17,6 +20,7 @@ ProgressCallback = Callable[[float], None]  # nhận tỷ lệ 0.0 … 1.0
 CancelCheck = Callable[[], bool]
 
 SAMPLE_RATE = 16_000
+HARDSUB_SUBTITLE_NAME = "subs.ass"  # tên ASCII, không dấu cách: an toàn trong chuỗi bộ lọc
 _TERMINATE_WAIT_S = 5
 
 
@@ -33,6 +37,13 @@ def parse_progress_line(line: str) -> int | None:
     except ValueError:  # "N/A" ở đầu quá trình
         return None
     return max(us, 0) // 1000
+
+
+def subtitle_filter(name: str = HARDSUB_SUBTITLE_NAME) -> str:
+    """Chuỗi bộ lọc in phụ đề. Chỉ nhận tên tệp ASCII trong thư mục làm việc (không ``: \\ ' ,`` hay khoảng trắng)."""
+    if not name.isascii() or any(ch in name for ch in ":\\/', []=;"):
+        raise ValueError(f"Tên tệp phụ đề không an toàn cho chuỗi bộ lọc: {name!r}")
+    return f"ass={name}"
 
 
 class FfmpegAdapter:
@@ -71,8 +82,77 @@ class FfmpegAdapter:
             "-f", "wav", str(part),
         ]  # fmt: skip
         logger.info("ffmpeg tách âm thanh: %s -> %s", src, dst)
-        logger.debug("ffmpeg: %s", args)
 
+        def error(returncode: int, stderr: str) -> AppError:
+            if "matches no streams" in stderr:
+                return AppError("Video này không có âm thanh nên không thể tạo phụ đề.", detail=stderr)
+            return AppError(
+                "Không tách được âm thanh từ tệp. Tệp có thể bị hỏng hoặc không phải video/âm thanh.",
+                detail=f"ffmpeg exit {returncode}: {stderr}",
+            )
+
+        self._run(args, part, dst, on_progress, should_cancel, duration_ms, error)
+
+    def burn_subtitles(
+        self,
+        src: Path,
+        subtitle: Path,
+        dst: Path,
+        on_progress: ProgressCallback | None = None,
+        should_cancel: CancelCheck | None = None,
+        duration_ms: int | None = None,
+    ) -> None:
+        """In phụ đề ASS vào hình (hardsub) → MP4 H.264/AAC tại ``dst`` (v1.1, A6 — FR-22).
+
+        Bẫy Windows: đường dẫn trong chuỗi bộ lọc (``ass=…``) phải thoát ``:`` ``\\`` ``'`` và dễ hỏng với dấu tiếng Việt
+        hay khoảng trắng. Cách làm: chép tệp phụ đề vào một thư mục tạm riêng với tên ASCII ``subs.ass`` rồi chạy ffmpeg
+        với thư mục đó là thư mục làm việc → bộ lọc chỉ là ``ass=subs.ass``; đường dẫn video vào/ra truyền như đối số
+        thường (danh sách, không qua shell) nên chứa ký tự gì cũng được. Ghi ``<dst>.part`` rồi mới đổi tên.
+        """
+        src, subtitle, dst = Path(src), Path(subtitle), Path(dst)
+        if not src.is_file():
+            raise AppError(f"Không tìm thấy video gốc: {src}", detail="src.is_file() == False")
+        exe = resolve_executable(self._executable)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        part = dst.with_name(dst.name + ".part")
+        workdir = Path(tempfile.mkdtemp(prefix="substudio_hardsub_"))
+        try:
+            shutil.copyfile(subtitle, workdir / HARDSUB_SUBTITLE_NAME)
+            args = [
+                exe, "-hide_banner", "-nostdin", "-y",
+                "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+                "-i", str(src),
+                "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
+                "-vf", subtitle_filter(),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
+                "-f", "mp4", str(part),
+            ]  # fmt: skip
+            logger.info("ffmpeg in phụ đề: %s + %s -> %s", src, subtitle, dst)
+
+            def error(returncode: int, stderr: str) -> AppError:
+                if "matches no streams" in stderr or "does not contain any stream" in stderr:
+                    return AppError("Tệp gốc không có hình ảnh nên không xuất được video có phụ đề.", detail=stderr)
+                return AppError("Không xuất được video có phụ đề. Xem chi tiết kỹ thuật bên dưới.",
+                                detail=f"ffmpeg exit {returncode}: {stderr}")  # fmt: skip
+
+            self._run(args, part, dst, on_progress, should_cancel, duration_ms, error, cwd=workdir)
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    def _run(
+        self,
+        args: list[str],
+        part: Path,
+        dst: Path,
+        on_progress: ProgressCallback | None,
+        should_cancel: CancelCheck | None,
+        duration_ms: int | None,
+        make_error: Callable[[int, str], AppError],
+        cwd: Path | None = None,
+    ) -> None:
+        """Chạy ffmpeg, báo tiến trình theo ``-progress pipe:1``, hủy giữa chừng; thành công → đổi ``part`` thành ``dst``."""
+        logger.debug("ffmpeg: %s (cwd=%s)", args, cwd)
         try:
             proc = subprocess.Popen(
                 args,
@@ -81,6 +161,7 @@ class FfmpegAdapter:
                 encoding="utf-8",
                 errors="replace",
                 creationflags=NO_WINDOW_FLAGS,
+                cwd=str(cwd) if cwd is not None else None,
             )
         except OSError as exc:
             raise AppError("Không chạy được ffmpeg.", detail=repr(exc)) from exc
@@ -112,17 +193,12 @@ class FfmpegAdapter:
         stderr = "".join(stderr_chunks).strip()
         if cancelled:
             part.unlink(missing_ok=True)
-            logger.info("Đã hủy tách âm thanh: %s", src)
+            logger.info("Đã hủy ffmpeg: %s", dst)
             raise OperationCancelled()
         if returncode != 0:
             part.unlink(missing_ok=True)
             logger.warning("ffmpeg lỗi (%s): %s", returncode, stderr)
-            if "matches no streams" in stderr:
-                raise AppError("Video này không có âm thanh nên không thể tạo phụ đề.", detail=stderr)
-            raise AppError(
-                "Không tách được âm thanh từ tệp. Tệp có thể bị hỏng hoặc không phải video/âm thanh.",
-                detail=f"ffmpeg exit {returncode}: {stderr}",
-            )
+            raise make_error(returncode, stderr)
 
         part.replace(dst)
         if on_progress is not None:

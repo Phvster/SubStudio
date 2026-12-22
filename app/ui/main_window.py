@@ -70,7 +70,7 @@ from app.ui.widgets.find_bar import FindReplaceBar
 from app.ui.widgets.validation_panel import ValidationPanel
 from app.ui.widgets.video_panel import VideoPanel
 from app.ui.widgets.welcome_panel import WelcomePanel
-from app.ui.workers import DownloadWorker, TranscriptionWorker
+from app.ui.workers import DownloadWorker, TranscriptionWorker, VideoExportWorker
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +110,7 @@ class MainWindow(QMainWindow):
         self._recent = RecentProjects(settings)
         self._ctx: ProjectContext | None = None
         self._thread: QThread | None = None
-        self._worker: TranscriptionWorker | None = None
+        self._worker: TranscriptionWorker | VideoExportWorker | None = None  # một tác vụ nền tại một thời điểm
         self._close_after_worker = False
 
         self._model = CueTableModel()
@@ -317,6 +317,8 @@ class MainWindow(QMainWindow):
         self._act_export_srt = self._action(file_menu, "Xuất &SRT…", lambda: self.export_dialog("srt"), "Ctrl+E")
         self._act_export_vtt = self._action(file_menu, "Xuất &VTT…", lambda: self.export_dialog("vtt"), "Ctrl+Shift+E")
         self._act_export_ass = self._action(file_menu, "Xuất &ASS…", lambda: self.export_dialog("ass"))
+        self._act_export_video = self._action(file_menu, "Xuất video có &phụ đề (MP4)…", self.export_video_dialog,
+                                              "Ctrl+Alt+E")  # fmt: skip
         file_menu.addSeparator()
         self._action(file_menu, "&Thoát", self.close, QKeySequence.StandardKey.Quit)
 
@@ -390,12 +392,14 @@ class MainWindow(QMainWindow):
         export_menu.addAction(self._act_export_srt)
         export_menu.addAction(self._act_export_vtt)
         export_menu.addAction(self._act_export_ass)
+        export_menu.addSeparator()
+        export_menu.addAction(self._act_export_video)
         self._export_btn = QToolButton(self)
         self._export_btn.setText("Xuất")
         self._export_btn.setMenu(export_menu)
         self._export_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._export_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self._export_btn.setToolTip("Xuất phụ đề: SRT (Ctrl+E) · VTT (Ctrl+Shift+E) · ASS")
+        self._export_btn.setToolTip("Xuất phụ đề: SRT (Ctrl+E) · VTT (Ctrl+Shift+E) · ASS · video có phụ đề (Ctrl+Alt+E)")
         # Nút "Kiểm tra" riêng (nhãn ngắn), đồng bộ hai chiều với việc ẩn/hiện bảng kiểm tra.
         self._act_check = QAction("Kiểm tra", self)
         self._act_check.setCheckable(True)
@@ -559,6 +563,7 @@ class MainWindow(QMainWindow):
         self._act_export_srt.setEnabled(has_cues and not running)
         self._act_export_vtt.setEnabled(has_cues and not running)
         self._act_export_ass.setEnabled(has_cues and not running)
+        self._act_export_video.setEnabled(has_cues and media is not None and not self._media_offline and not running)
 
         n = self._model.rowCount()
         if n:
@@ -1348,6 +1353,65 @@ class MainWindow(QMainWindow):
             self._validation_dock.show()
         return True
 
+    # ---------------------------------------------------------------- xuất video có phụ đề in sẵn (v1.1, A6 — FR-22)
+
+    def export_video_dialog(self) -> None:
+        if self._ctx is None or self.is_running or self._media_offline or not self.check_before_export():
+            return
+        default = self._services.video_export.default_path(self._ctx)
+        path, _ = QFileDialog.getSaveFileName(self, "Xuất video có phụ đề", str(default), "Video MP4 (*.mp4)")
+        if path:
+            self.start_video_export(Path(path), check=False)
+
+    def start_video_export(self, dst: Path, check: bool = True) -> bool:
+        """Chạy nền: ffmpeg in phụ đề (kiểu ASS ở Cài đặt) vào hình. Lỗi nghiêm trọng → chặn như xuất SRT."""
+        if self._ctx is None or self.is_running or self._media_offline:
+            return False
+        if check and not self.check_before_export():
+            return False
+        thread = QThread(self)
+        worker = VideoExportWorker(self._services.video_export, self._ctx, dst, self.subtitle_style)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.progress.connect(self._on_progress)
+        worker.succeeded.connect(self._on_video_exported)
+        worker.failed.connect(self._on_video_failed)
+        worker.cancelled.connect(self._on_video_cancelled)
+        worker.done.connect(thread.quit)
+        thread.finished.connect(self._on_thread_finished)
+        self._thread, self._worker = thread, worker
+        self._progress.setRange(0, 1000)
+        self._progress.setValue(0)
+        self._progress.show()
+        self._cancel_btn.setEnabled(True)
+        self._cancel_btn.setText("Hủy")
+        self._cancel_btn.show()
+        self._set_status("Đang chuẩn bị xuất video…")
+        self._refresh()
+        logger.info("Bắt đầu xuất video có phụ đề: %s", dst)
+        thread.start()
+        return True
+
+    def _on_video_exported(self, out: Path) -> None:
+        self._set_status(f"Đã xuất video có phụ đề: {out}")
+        if not self._close_after_worker:
+            self._show_exported(out, "Đã xuất video có phụ đề:")
+
+    def _on_video_failed(self, message: str, detail: str) -> None:
+        self._set_status("Xuất video thất bại. Không có tệp dở dang nào được giữ lại.")
+        if not self._close_after_worker:
+            self._show_error(message, detail)
+
+    def _on_video_cancelled(self) -> None:
+        self._set_status("Đã hủy xuất video. Không có tệp dở dang nào được giữ lại.")
+
+    def _show_exported(self, out: Path, title: str) -> None:
+        box = QMessageBox(QMessageBox.Icon.Information, APP_NAME, f"{title}\n{out}", QMessageBox.StandardButton.Ok, self)
+        open_btn = box.addButton("Mở thư mục", QMessageBox.ButtonRole.ActionRole)
+        box.exec()
+        if box.clickedButton() is open_btn:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(out.parent)))
+
     def start_transcription(self, model_name: str, language: str | None) -> bool:
         if self._ctx is None or self.is_running or self._media_offline:
             return False
@@ -1381,7 +1445,10 @@ class MainWindow(QMainWindow):
         self._worker.cancel()
         self._cancel_btn.setEnabled(False)
         self._cancel_btn.setText("Đang dừng…")
-        self._set_status("Đang dừng… (có thể mất tới ~10 s với mô hình lớn)")
+        if isinstance(self._worker, VideoExportWorker):
+            self._set_status("Đang dừng xuất video…")
+        else:
+            self._set_status("Đang dừng… (có thể mất tới ~10 s với mô hình lớn)")
 
     def _on_progress(self, fraction: float | None, message: str) -> None:
         if fraction is None:
@@ -1547,7 +1614,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 (tên của Qt)
         if self.is_running:
-            if self._close_after_worker or self._confirm("Đang tạo phụ đề. Hủy tác vụ và thoát?"):
+            task = "xuất video" if isinstance(self._worker, VideoExportWorker) else "tạo phụ đề"
+            if self._close_after_worker or self._confirm(f"Đang {task}. Hủy tác vụ và thoát?"):
                 self._close_after_worker = True
                 self.cancel_transcription()
                 self._set_status("Đang hủy để thoát…")

@@ -11,6 +11,7 @@ from app.services.media_service import MediaService
 from app.services.project_service import ProjectService
 from app.services.transcription_service import TranscriptionService
 from app.services.validation import ValidationService
+from app.services.video_export_service import VideoExportService
 
 
 @dataclass(frozen=True)
@@ -22,3 +23,4 @@ class Services:
     editing: EditingService = field(default_factory=EditingService)
     validation: ValidationService = field(default_factory=ValidationService)
     imports: ImportService = field(default_factory=ImportService)
+    video_export: VideoExportService = field(default_factory=VideoExportService)

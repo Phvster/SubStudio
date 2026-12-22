@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import logging
 import threading
+from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from app.domain.errors import AppError, OperationCancelled
+from app.domain.models import SubtitleStyle
 from app.services.project_service import ProjectContext
 from app.services.transcription_service import TranscriptionService
+from app.services.video_export_service import VideoExportService
 
 logger = logging.getLogger(__name__)
 
@@ -100,5 +103,47 @@ class DownloadWorker(QObject):
             self.failed.emit("Đã xảy ra lỗi không mong muốn khi tải mô hình.", repr(exc))
         else:
             self.succeeded.emit()
+        finally:
+            self.done.emit()
+
+
+class VideoExportWorker(QObject):
+    """Xuất video có phụ đề in sẵn ngoài luồng giao diện (v1.1, A6). Cùng giao thức tín hiệu với ``TranscriptionWorker``."""
+
+    progress = Signal(object, str)
+    succeeded = Signal(object)  # Path tệp MP4
+    failed = Signal(str, str)
+    cancelled = Signal()
+    done = Signal()
+
+    def __init__(self, service: VideoExportService, ctx: ProjectContext, dst: Path, style: SubtitleStyle) -> None:
+        super().__init__()
+        self._service = service
+        self._ctx = ctx
+        self._dst = dst
+        self._style = style
+        self._cancel = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+
+    @property
+    def cancel_requested(self) -> bool:
+        return self._cancel.is_set()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            out = self._service.export(self._ctx, self._dst, self._style, on_progress=self.progress.emit,
+                                       should_cancel=self._cancel.is_set)  # fmt: skip
+        except OperationCancelled:
+            self.cancelled.emit()
+        except AppError as exc:
+            self.failed.emit(exc.user_message, exc.detail)
+        except Exception as exc:  # lưới an toàn
+            logger.exception("Lỗi không mong muốn khi xuất video")
+            self.failed.emit("Đã xảy ra lỗi không mong muốn khi xuất video.", repr(exc))
+        else:
+            self.succeeded.emit(out)
         finally:
             self.done.emit()

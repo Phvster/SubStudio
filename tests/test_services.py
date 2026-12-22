@@ -514,3 +514,36 @@ def test_vad_flag_reaches_engine_and_run_params(env) -> None:
     assert engine.transcribe_calls[-1]["vad_filter"] is False
     assert result.run.params["vad_filter"] is False
     assert env["ctx"].repo.list_runs()[-1].params["vad_filter"] is False
+
+
+# ---------- v1.1 A6: xuất video có phụ đề ----------
+
+
+def test_video_export_renders_ass_with_style(env) -> None:
+    from app.domain.models import SubtitleStyle
+    from app.services.video_export_service import VideoExportService
+    from tests.fakes import FakeHardsubRenderer
+
+    _service(env, FakeAsrEngine(make_segments(3))).run(env["ctx"], "small", None)
+    renderer = FakeHardsubRenderer()
+    svc = VideoExportService(renderer)
+    ctx = env["ctx"]
+    assert svc.default_path(ctx).name == "video gốc_phu-de.mp4"
+    events: list = []
+    out = svc.export(ctx, ctx.exports_dir / "kết quả.mkv", SubtitleStyle(font_size=72), on_progress=lambda f, m: events.append(f))
+    assert out.suffix == ".mp4" and out.read_bytes() == b"mp4"  # luôn MP4
+    call = renderer.calls[0]
+    assert call["src"] == ctx.repo.get_media().path and "Style: Default,Arial,72," in call["ass"]
+    assert call["ass"].count("Dialogue:") == len(ctx.repo.list_cues()) and events[-1] == 1.0
+
+
+def test_video_export_refuses_without_cues_or_over_source(env, video: Path) -> None:
+    from app.services.video_export_service import VideoExportService
+    from tests.fakes import FakeHardsubRenderer
+
+    svc = VideoExportService(FakeHardsubRenderer())
+    with pytest.raises(AppError, match="chưa có phụ đề"):
+        svc.export(env["ctx"], env["ctx"].exports_dir / "a.mp4")
+    _service(env, FakeAsrEngine(make_segments(2))).run(env["ctx"], "small", None)
+    with pytest.raises(AppError, match="ghi đè lên video gốc"):
+        svc.export(env["ctx"], video.with_suffix(".mp4") if video.suffix == ".mp4" else video)
