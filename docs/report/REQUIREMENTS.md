@@ -51,14 +51,14 @@ NFR-08 Windows 10/11, chỉ CPU · NFR-09 tách lớp, logic thuần có unit te
 ## UC — Ca sử dụng (tác nhân: Người dùng; Dịch vụ nhận dạng trực tuyến chỉ là tùy chọn, chưa làm)
 | Mã | Use case | Quan hệ | FR |
 |---|---|---|---|
-| UC01 | Quản lý dự án | extend: Liên kết lại video (khi không thấy tệp) | FR-01, 03, 16 |
+| UC01 | Quản lý dự án | extend: Liên kết lại video (khi không thấy tệp) | FR-01, 03, 16, 17 |
 | UC02 | Nhập video | — | FR-02 |
 | UC03 | Tạo phụ đề tự động | include: Trích âm thanh, Nhận dạng, Phân đoạn; extend: Hủy tác vụ | FR-04–07, 12 |
 | UC04 | Xem trước video kèm phụ đề | — | FR-08 |
-| UC05 | Biên tập nội dung (sửa, thêm, xóa, tách, gộp) | — | FR-09 |
-| UC06 | Điều chỉnh thời gian | extend: Đặt mốc theo vị trí phát | FR-10 |
+| UC05 | Biên tập nội dung (sửa, thêm, xóa, tách, gộp; tìm và thay thế) | — | FR-09, 18 |
+| UC06 | Điều chỉnh thời gian | extend: Đặt mốc theo vị trí phát, Kéo mép khối trên dải dạng sóng (v1.1) | FR-10 |
 | UC07 | Kiểm tra lỗi phụ đề | extend: Nới thời gian, Sửa chồng lấn | FR-13 |
 | UC08 | Xuất phụ đề | include: Kiểm tra lỗi phụ đề; extend: Xuất video có phụ đề (v1.1) | FR-14, 15, 22 |
 | UC09 | Hoàn tác / làm lại | — | FR-11 |
-| UC10 | Cấu hình ứng dụng | — | FR-20 |
+| UC10 | Cấu hình ứng dụng | — | FR-05, 20 |
 | UC11 | Quản lý từ điển dự án | — | FR-21 |

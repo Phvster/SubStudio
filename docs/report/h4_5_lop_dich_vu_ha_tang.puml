@@ -31,6 +31,16 @@ package "services" {
   class ExportService {
     export()
   }
+  class ImportService {
+    read()
+  }
+  class VideoExportService {
+    export()
+  }
+  class WaveformService {
+    load()
+  }
+  interface IHardsubRenderer
   interface IProbe
   interface IAudioExtractor
   interface ICompoundDetector
@@ -45,6 +55,10 @@ package "infra" {
   class FfmpegAdapter
   class SrtWriter
   class VttWriter
+  class AssWriter
+  class "reader" as RD <<module>> {
+    read_subtitle_file()
+  }
   class UndertheseaCompoundDetector
 }
 ProjectService ..> ProjectContext : tạo, mở
@@ -56,6 +70,10 @@ TranscriptionService --> IAsrEngine
 TranscriptionService --> ICompoundDetector
 EditingService --> ICompoundDetector
 ExportService --> ISubtitleWriter
+ImportService ..> RD
+VideoExportService --> IHardsubRenderer
+VideoExportService ..> AssWriter : ASS tạm
+WaveformService --> MediaService
 IProjectRepository <|... SqliteProjectRepository
 IAsrEngine <|.. FasterWhisperEngine
 IProbe <|... FfprobeAdapter
@@ -63,4 +81,6 @@ IAudioExtractor <|.. FfmpegAdapter
 ICompoundDetector <|... UndertheseaCompoundDetector
 ISubtitleWriter <|.. SrtWriter
 ISubtitleWriter <|... VttWriter
+ISubtitleWriter <|.. AssWriter
+IHardsubRenderer <|.. FfmpegAdapter
 @enduml

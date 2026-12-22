@@ -426,3 +426,12 @@
   giao diện ≤ 2 ms; 614 test; mã ứng dụng 9383 dòng (v1.0: 6894). Không đo lại WER/RTF vì nhận dạng không đổi.
 - Ảnh báo cáo chụp lại bằng `scripts/chup_giao_dien.py --full` (dữ liệu tạm, đường dẫn được che "…", video crop); Hình 4.14
   đánh số lại 5 vùng trên ảnh v1.1. Cập nhật `TEST_CASES.md`, `FACTS.md`.
+
+## 2026-12-22 — v1.1 cập nhật báo cáo (C1–C5, Kết luận, Phụ lục)
+- Trạng thái theo v1.1: 22 FR (thêm FR-22, 4 Could), 21 hoàn thành, còn FR-19. C3: đặc tả UC01/UC05/UC06/UC08, Bảng 3.9 UC10;
+  vẽ lại Hình 3.2, 3.4 (nhập phụ đề, tìm/thay, kéo mép dạng sóng). Hình 3.1 giữ nguyên vì thêm extend làm hình rối.
+- C4: Hình 4.2, 4.5 thêm AssWriter, bộ đọc phụ đề, VideoExportService/IHardsubRenderer, WaveformService; Hình 4.15 thêm Cài đặt,
+  Tìm/thay, Xuất video; đoạn giao diện sáng/tối. C5: mục 5.3.7 mới (2 hình), số test/TC/đo mới, Bảng 5.4/5.7/5.8/5.9.
+- Sai sót tự phát hiện khi rà: viết "thêm AssWriter không sửa ExportService" — thực tế có sửa (đăng ký bộ ghi, tham số kiểu) → sửa câu;
+  TEST_CASES gán nhầm NFR-03 (lệch phụ đề) cho TC-25/32 → sửa thành FR-01, FR-20.
+- Câu sửa trong MoDau/C1/C2/KetLuan ghi ở `docs/report/V11_CAU_DA_SUA.md` (16 mục; MoDau không sửa) để rà lại bằng Claude web.

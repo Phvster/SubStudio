@@ -12,6 +12,7 @@ rectangle "SubStudio" {
   usecase "Tạo dự án" as A
   usecase "Mở dự án" as B
   usecase "Mở dự án gần đây" as C
+  usecase "Nhập phụ đề\nSRT/VTT có sẵn" as I
   usecase "UC02 Nhập video" as UC02
   usecase "Liên kết lại video\n(khi không thấy tệp\nhoặc tệp đã đổi)" as R
   usecase "UC11 Quản lý từ điển dự án" as UC11
@@ -21,6 +22,7 @@ U --> UC11
 UC01 <|-- A
 UC01 <|-- B
 B <|-- C
+UC01 <|-- I
 A ..> UC02 : <<include>>
 UC01 <.. R : <<extend>>
 @enduml

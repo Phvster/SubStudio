@@ -49,3 +49,9 @@
 [24] pytest, "pytest documentation". https://docs.pytest.org/en/stable/
 
 [25] PyInstaller, "What PyInstaller Does and How It Does It", PyInstaller Documentation. https://pyinstaller.org/en/stable/operating-mode.html
+
+[26] Lucide Contributors, "Lucide Icons", ISC License. https://lucide.dev
+
+[27] FFmpeg, "FFmpeg Filters Documentation: ass, subtitles". https://ffmpeg.org/ffmpeg-filters.html#ass
+
+[28] libass, "libass: portable subtitle renderer for the ASS/SSA format", GitHub. https://github.com/libass/libass

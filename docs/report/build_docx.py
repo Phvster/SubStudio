@@ -32,13 +32,14 @@ MAX_H = {  # chiều cao tối đa (cm) khi in dọc
     "1.1": 13, "3.1": 12, "3.2": 5, "3.3": 6, "3.4": 9.5, "3.5": 17, "3.6": 18, "3.7": 9.5,
     "4.1": 9.5, "4.2": 8.5, "4.3": 9, "4.4": 10, "4.6": 10, "4.8": 10, "4.9": 10.5, "4.10": 11,
     "4.11": 13, "4.12": 9, "4.14": 9, "5.2": 5.5, "5.3": 4, "5.4": 8, "5.5": 8, "5.6": 8, "5.7": 8,
-    "5.8": 8, "5.9": 7,
+    "5.8": 8, "5.9": 8, "5.10": 8, "5.11": 7,
 }
 V11 = HERE.parent / "screenshots" / "v1.1"  # ảnh chụp lại cho v1.1 (scripts/chup_giao_dien.py --full)
 SHOT = {"5.2": V11 / "h5_02_du-an-moi.png", "5.3": V11 / "h5_03_cau-hinh-nhan-dang.png",
         "5.4": V11 / "h5_04_tien-trinh.png", "5.5": V11 / "h5_06_phat-dong-bo.png",
         "5.6": V11 / "h5_07b_sau-khi-sua.png", "5.7": V11 / "h5_09_loi-nghiem-trong.png",
-        "5.8": V11 / "h5_13b_srt-vlc.png", "5.9": HERE / "h5_9_wer_rtf.png"}
+        "5.8": V11 / "h5_13b_srt-vlc.png", "5.9": V11 / "v11_tim_thay.png",
+        "5.10": V11 / "v11_bien_tap_toi.png", "5.11": HERE / "h5_9_wer_rtf.png"}
 ABBR = [("AI", "Trí tuệ nhân tạo (Artificial Intelligence)"), ("ASR", "Nhận dạng giọng nói tự động (Automatic Speech Recognition)"),
         ("ASS", "Advanced SubStation Alpha, định dạng phụ đề có định kiểu"), ("BR", "Quy tắc nghiệp vụ (Business Rule)"),
         ("CER", "Tỷ lệ lỗi ký tự (Character Error Rate)"), ("CPS", "Số ký tự trên giây (Characters Per Second)"),

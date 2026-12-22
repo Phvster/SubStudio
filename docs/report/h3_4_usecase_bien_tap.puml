@@ -12,8 +12,10 @@ rectangle "SubStudio" {
   usecase "Xóa dòng" as C
   usecase "Tách dòng" as D
   usecase "Gộp dòng" as E
+  usecase "Tìm và thay thế" as S
   usecase "UC06 Điều chỉnh thời gian" as UC06
   usecase "Đặt mốc theo vị trí phát" as F
+  usecase "Kéo mép khối\ntrên dải dạng sóng" as W
   usecase "UC07 Kiểm tra lỗi phụ đề" as UC07
   usecase "Nới thời gian" as G
   usecase "Sửa chồng lấn" as H
@@ -28,7 +30,9 @@ UC05 <|-- B
 UC05 <|-- C
 UC05 <|-- D
 UC05 <|-- E
+UC05 <|-- S
 UC06 <.. F : <<extend>>
+UC06 <.. W : <<extend>>
 UC07 <.. G : <<extend>>
 UC07 <.. H : <<extend>>
 @enduml

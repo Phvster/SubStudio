@@ -10,10 +10,11 @@ component "Services" as SV
 component "FasterWhisperEngine" as ASR
 component "FfprobeAdapter\nFfmpegAdapter" as MED
 component "SqliteProjectRepository" as DB
-component "SrtWriter / VttWriter" as SUB
+component "SrtWriter / VttWriter\n/ AssWriter" as SUB
+component "Bộ đọc phụ đề\n(SRT, VTT)" as RD
 component "UndertheseaCompoundDetector" as NLP
 interface "IAsrEngine" as I1
-interface "IProbe, IAudioExtractor" as I2
+interface "IProbe, IAudioExtractor,\nIHardsubRenderer" as I2
 interface "IProjectRepository" as I3
 interface "ISubtitleWriter" as I4
 interface "ICompoundDetector" as I5
@@ -23,6 +24,7 @@ SV ..> I2
 SV ..> I3
 SV ..> I4
 SV ..> I5
+SV ..> RD
 ASR -up-- I1
 MED -up- I2
 DB -up-- I3

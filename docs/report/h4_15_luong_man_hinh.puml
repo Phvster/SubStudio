@@ -7,7 +7,7 @@ skinparam dpi 200
 skinparam nodesep 30
 skinparam ranksep 30
 hide empty description
-state "Màn hình khởi động\n(chưa mở dự án)" as K
+state "Màn hình khởi động\n(thẻ dự án gần đây)" as K
 state "Hộp thoại Dự án mới" as N
 state "Mở dự án\n(chọn thư mục hoặc gần đây)" as O
 state "Hộp thoại\nKhông tìm thấy video" as L
@@ -18,6 +18,9 @@ state "Hỏi và tải mô hình" as Q
 state "Hỏi Vẫn xuất?" as X
 state "Hộp thoại Lưu tệp" as F
 state "Bảng Kiểm tra phụ đề\n(neo trong cửa sổ)" as B
+state "Hộp thoại Cài đặt\n(Chung, Nhận dạng,\nKiểu phụ đề, Quy tắc)" as S
+state "Thanh Tìm và thay thế\n(trong cửa sổ)" as R
+state "Xuất video có phụ đề\n(chạy nền, hủy được)" as V
 [*] --> K
 K --> N : Ctrl+N
 K --> O : Ctrl+O
@@ -33,13 +36,18 @@ E --> B : F7, hoặc xuất khi\ncòn lỗi nghiêm trọng
 E --> X : Xuất, còn cảnh báo
 E --> F : Xuất, không lỗi
 X --> F : Có
+E --> S : Ctrl+,
+E --> R : Ctrl+F, Ctrl+H
+E --> V : Ctrl+Alt+E\n(qua kiểm tra lỗi như xuất tệp)
+K --> E : nhấp thẻ\ngần đây
 note right of T
   Bấm Bắt đầu (hoặc tải mô hình xong):
   hộp thoại đóng, nhận dạng chạy nền,
   quay về màn hình biên tập.
 end note
 note bottom of E
-  Menu: Từ điển dự án, Dịch thời gian,
+  Menu: Nhập phụ đề (Ctrl+I), Xuất ASS,
+  Từ điển dự án, Dịch thời gian,
   Thư mục mô hình, Liên kết lại video
 end note
 @enduml
