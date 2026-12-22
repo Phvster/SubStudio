@@ -130,11 +130,13 @@ QPushButton:disabled {{ color: {t.muted}; background: {t.window}; }}
 QPushButton[role="primary"] {{ background: {t.accent}; color: {t.accent_text}; border-color: {t.accent}; font-weight: 600; }}
 QPushButton[role="primary"]:hover {{ background: {t.accent}; border-color: {t.text}; }}
 QPushButton[role="big"] {{ font-size: 12pt; padding: 14px 22px; text-align: left; }}
-QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+QLineEdit, QPlainTextEdit, QTextEdit, QComboBox {{
     background: {t.base}; color: {t.text}; border: 1px solid {t.border}; border-radius: 5px; padding: 4px 6px;
     selection-background-color: {t.accent}; selection-color: {t.accent_text}; }}
-QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {{
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QComboBox:focus {{
     border-color: {t.accent}; }}
+/* Ô số: không đặt viền/đệm bằng QSS (làm hỏng nút tăng/giảm); Fusion tự vẽ theo bảng màu. */
+QAbstractSpinBox {{ min-height: 22px; }}
 QPlainTextEdit[role="cue"] {{ font-size: 12pt; }}
 QTableView, QTableWidget, QListWidget {{ background: {t.base}; alternate-background-color: {t.alt_base};
     color: {t.text}; border: 1px solid {t.border}; border-radius: 6px; gridline-color: {t.border};

@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from PySide6.QtCore import QLocale
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -37,6 +38,8 @@ from app.domain.models import SegmentationRules, SubtitleStyle
 from app.domain.rules import NETFLIX_RULES, RULE_LABELS, build_rules, rule_problems
 from app.ui.formatting import MODEL_CHOICES
 from app.ui.theme import THEME_LABELS, ThemeMode, set_role
+
+VI_LOCALE = QLocale(QLocale.Language.Vietnamese, QLocale.Country.Vietnam)
 
 # Ngôn ngữ có mô hình mặc định riêng (khóa QSettings last_model/<khóa>).
 MODEL_LANGUAGES: list[tuple[str, str]] = [("vi", "Tiếng Việt"), ("en", "Tiếng Anh"), ("auto", "Tự động")]
@@ -116,6 +119,7 @@ class SettingsDialog(QDialog):
         self.bold = QCheckBox("Chữ đậm")
         self.bold.setChecked(st.bold)
         self.outline = QDoubleSpinBox()
+        self.outline.setLocale(VI_LOCALE)
         self.outline.setRange(0.0, 10.0)
         self.outline.setSingleStep(0.5)
         self.outline.setDecimals(1)
@@ -152,6 +156,7 @@ class SettingsDialog(QDialog):
         for key in _RULE_ORDER:
             if key == "max_cps":
                 spin: QSpinBox | QDoubleSpinBox = QDoubleSpinBox()
+                spin.setLocale(VI_LOCALE)  # "17,0" — dấu phẩy thập phân như cột CPS
                 spin.setDecimals(1)
                 spin.setRange(0.0, 60.0)
                 spin.setSingleStep(0.5)

@@ -1099,6 +1099,7 @@ def test_settings_dialog_validates_rules_and_resets_netflix(qapp) -> None:
     d = SettingsDialog(SettingsValues(ThemeMode.SYSTEM, Path("m"), {"vi": "large-v3-turbo"}, True,
                                       SegmentationRules(max_cps=20.0)), "Dự án A")  # fmt: skip
     ok_btn = d.buttons.buttons()[0]
+    assert d.rule_inputs["max_cps"].text() == "20,0"  # dấu phẩy thập phân như cột CPS (TC-26)
     d.rule_inputs["max_duration_ms"].setValue(500)  # ≤ thời lượng tối thiểu 833
     assert d.problems() == ["Thời lượng tối đa phải lớn hơn thời lượng tối thiểu."]
     assert not ok_btn.isEnabled() and not d.problems_label.isHidden()
