@@ -1,5 +1,4 @@
 @startuml h4_4_lop_mien
-title Biểu đồ lớp: Lớp Miền
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

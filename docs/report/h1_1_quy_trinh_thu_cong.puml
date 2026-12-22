@@ -1,0 +1,23 @@
+@startuml h1_1_quy_trinh_thu_cong
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ActivityBackgroundColor #F4F4F4
+skinparam ActivityDiamondBackgroundColor #F4F4F4
+skinparam ActivityDiamondBorderColor black
+skinparam ArrowColor black
+skinparam dpi 200
+skinparam ActivityBorderColor black
+start
+:**1. Nghe và gõ lại lời nói**
+(tốn công: nghe lại nhiều lần); <<#B0B0B0>>
+:2. Chia văn bản thành
+các dòng phụ đề ngắn;
+:**3. Căn thời gian từng dòng**
+(tốn công: nghe lại nhiều lần); <<#B0B0B0>>
+repeat
+  :4. Xem lại video kèm phụ đề,
+  sửa chữ và mốc;
+repeat while (Còn lỗi?) is (còn) not (hết)
+:5. Xuất tệp SRT hoặc WebVTT;
+stop
+@enduml

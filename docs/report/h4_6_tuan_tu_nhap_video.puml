@@ -1,5 +1,4 @@
 @startuml h4_6_tuan_tu_nhap_video
-title Biểu đồ tuần tự: Nhập video khi tạo dự án
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

@@ -1,5 +1,4 @@
 @startuml h4_12_trang_thai_tac_vu
-title Biểu đồ trạng thái: Tác vụ nhận dạng
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

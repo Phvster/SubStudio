@@ -1,0 +1,61 @@
+@startuml h3_7_lop_phan_tich
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 60
+skinparam ranksep 45
+hide circle
+hide empty members
+class "Dự án" as P {
+  tên
+  ngày tạo, ngày cập nhật
+}
+class "Bộ quy tắc" as R {
+  số ký tự, số dòng tối đa
+  thời lượng tối thiểu, tối đa
+  tốc độ đọc tối đa
+  khoảng cách tối thiểu
+}
+class "Tệp video" as M {
+  đường dẫn
+  thời lượng
+  có âm thanh
+}
+class "Mục từ điển" as V {
+  từ hoặc cụm từ
+}
+class "Lần nhận dạng" as T {
+  mô hình, ngôn ngữ
+  trạng thái
+  thời gian xử lý
+}
+class "Đoạn nhận dạng" as S {
+  mốc đầu, mốc cuối
+  nội dung gốc
+}
+class "Từ" as W {
+  mốc đầu, mốc cuối
+  nội dung
+  xác suất
+}
+class "Dòng phụ đề" as C {
+  mốc đầu, mốc cuối
+  nội dung
+  nguồn gốc
+  cần xem lại
+}
+class "Lỗi phụ đề" as I {
+  mã lỗi, mức độ
+  mô tả
+}
+P "1" *-left- "1" R
+P "1" *-right- "1" M
+P "1" *-- "0..*" T
+P "1" *-- "0..*" C
+P "1" *-- "0..*" V
+T "1" *-- "0..*" S
+S "1" *-- "0..*" W
+C "0..*" --> "0..1" S : sinh từ
+C "1" <-- "0..*" I : thuộc
+@enduml

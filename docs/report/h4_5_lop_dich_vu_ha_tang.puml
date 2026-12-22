@@ -1,5 +1,4 @@
 @startuml h4_5_lop_dich_vu_ha_tang
-title Biểu đồ lớp: Dịch vụ và Hạ tầng
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

@@ -1,5 +1,4 @@
 @startuml h3_4_usecase_bien_tap
-title Phân rã ca sử dụng: Biên tập phụ đề
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

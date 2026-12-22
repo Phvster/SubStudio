@@ -1,5 +1,4 @@
 @startuml h4_11_luu_do_phan_doan
-title Lưu đồ thuật toán phân đoạn phụ đề
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

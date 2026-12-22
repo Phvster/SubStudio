@@ -1,5 +1,4 @@
 @startuml h4_1_kien_truc
-title Kiến trúc phân lớp
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

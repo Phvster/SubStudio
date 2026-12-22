@@ -1,5 +1,4 @@
 @startuml h3_3_usecase_tao_phu_de
-title Phân rã ca sử dụng: Tạo phụ đề tự động
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

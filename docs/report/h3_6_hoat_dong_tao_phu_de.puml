@@ -1,5 +1,4 @@
 @startuml h3_6_hoat_dong_tao_phu_de
-title Biểu đồ hoạt động: Tạo phụ đề tự động
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

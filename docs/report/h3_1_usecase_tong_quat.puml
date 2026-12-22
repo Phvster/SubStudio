@@ -1,5 +1,4 @@
 @startuml h3_1_usecase_tong_quat
-title Biểu đồ ca sử dụng tổng quát
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

@@ -1,5 +1,4 @@
 @startuml h4_3_trien_khai
-title Biểu đồ triển khai
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

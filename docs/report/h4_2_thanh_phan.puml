@@ -1,5 +1,4 @@
 @startuml h4_2_thanh_phan
-title Biểu đồ thành phần
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

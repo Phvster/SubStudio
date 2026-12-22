@@ -1,5 +1,4 @@
 @startuml h4_8_tuan_tu_dong_bo_phat
-title Biểu đồ tuần tự: Đồng bộ phụ đề theo khung hình
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

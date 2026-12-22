@@ -1,0 +1,45 @@
+@startuml h4_15_luong_man_hinh
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam monochrome true
+skinparam dpi 200
+skinparam nodesep 30
+skinparam ranksep 30
+hide empty description
+state "Màn hình khởi động\n(chưa mở dự án)" as K
+state "Hộp thoại Dự án mới" as N
+state "Mở dự án\n(chọn thư mục hoặc gần đây)" as O
+state "Hộp thoại\nKhông tìm thấy video" as L
+state "**Màn hình biên tập**" as E
+state "Cảnh báo thay\nbản đã sửa" as W
+state "Hộp thoại\nTạo phụ đề tự động" as T
+state "Hỏi và tải mô hình" as Q
+state "Hỏi Vẫn xuất?" as X
+state "Hộp thoại Lưu tệp" as F
+state "Bảng Kiểm tra phụ đề\n(neo trong cửa sổ)" as B
+[*] --> K
+K --> N : Ctrl+N
+K --> O : Ctrl+O
+N --> E : tạo xong
+O --> E : thấy video
+O --> L : mất video
+L --> E : tìm lại hoặc\nmở không có video
+E --> W : Tạo phụ đề…\n(đã có chỉnh sửa)
+E --> T : Tạo phụ đề…
+W --> T : tiếp tục
+T --> Q : chưa có mô hình
+E --> B : F7, hoặc xuất khi\ncòn lỗi nghiêm trọng
+E --> X : Xuất, còn cảnh báo
+E --> F : Xuất, không lỗi
+X --> F : Có
+note right of T
+  Bấm Bắt đầu (hoặc tải mô hình xong):
+  hộp thoại đóng, nhận dạng chạy nền,
+  quay về màn hình biên tập.
+end note
+note bottom of E
+  Menu: Từ điển dự án, Dịch thời gian,
+  Thư mục mô hình, Liên kết lại video
+end note
+@enduml

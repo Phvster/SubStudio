@@ -1,5 +1,4 @@
 @startuml h3_2_usecase_quan_ly_du_an
-title Phân rã ca sử dụng: Quản lý dự án
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

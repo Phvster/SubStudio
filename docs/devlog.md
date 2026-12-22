@@ -338,3 +338,17 @@
 - Viết `docs/BAO_CAO_VONG3.md`: danh mục tài liệu và hình, những điều báo cáo phải viết đúng, việc cần từ người lập kế hoạch.
 - Người dùng quyết định không sửa L10 → ghi vào hạn chế, giữ tag `v1.0`.
 - Làm rõ WER clip `vietnamese` (turbo 7,7% → 6,9%): do bản chép đổi "knock-out" thành "nốc ao" theo QUY_UOC_CHEP, không do mô hình.
+
+## 2026-12-22 — Viết Chương 3–5 và Phụ lục của báo cáo (chỉ tài liệu, không đổi mã)
+
+- Vẽ 5 hình còn thiếu (1.1, 3.7, 4.14, 4.15, 5.9); chọn ảnh cho Hình 5.2–5.8: h5_02, 03, 04, 06, 07b, 09, 13b.
+- Viết `docs/report/chapters/C3.md`, `C4.md`, `C5.md`, `PL.md`; thêm nguồn [18]–[25] vào `TLTK_nhap.md`, giữ nguyên [1]–[17].
+- Đối chiếu tự động: chú thích hình/bảng, mã FR/NFR/BR/UC/TC, tên lớp, đoạn mã so với `app/`, và mọi con số so với nguồn.
+- Ví dụ chạy tay (Bảng 4.3) dùng kết quả turbo thật trên clip `vietnamese`. Ngưỡng ⚠ 0,5 và bộ nhớ đỉnh được ghi rõ là chưa
+  tối ưu / chưa đo.
+
+## 2026-12-22 — Sửa theo rà soát, dựng Word báo cáo
+- Đổi mã nguồn trong báo cáo thành "Đoạn mã x.y" (4.1, 5.1–5.5), có Danh mục đoạn mã; rút gọn 4.4.2/4.4.4/4.6.1, bỏ Bảng 4.6, bỏ số "20 Hz" (chỉ giữ số đo 25,6 ms).
+- Bỏ tiêu đề trong mọi sơ đồ PlantUML cho đồng nhất; vẽ lại h4_15; che đường dẫn cá nhân trên ảnh chụp (bản sao ở docs/report/hinh/).
+- Dựng `BaoCao_SubStudio.docx` bằng build_docx.py + update_docx.py (Word COM cập nhật mục lục): 86 trang; chỉ Hình 4.15 nằm ngang vì nằm ngang làm chữ 4.7 còn ~6 pt.
+- Thứ tự trích dẫn đầu tiên ở C1 ([1],[6],[4]…) chưa theo thứ tự xuất hiện; không đánh lại vì C1 không thuộc phạm vi sửa.

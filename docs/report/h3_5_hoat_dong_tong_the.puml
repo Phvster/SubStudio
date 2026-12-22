@@ -1,5 +1,4 @@
 @startuml h3_5_hoat_dong_tong_the
-title Biểu đồ hoạt động: Quy trình tổng thể
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

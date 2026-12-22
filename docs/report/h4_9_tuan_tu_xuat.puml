@@ -1,5 +1,4 @@
 @startuml h4_9_tuan_tu_xuat
-title Biểu đồ tuần tự: Xuất phụ đề có kiểm tra lỗi
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

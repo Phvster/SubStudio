@@ -1,5 +1,4 @@
 @startuml h4_10_tuan_tu_tach_dong
-title Biểu đồ tuần tự: Tách dòng qua QUndoStack
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

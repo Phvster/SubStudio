@@ -1,5 +1,4 @@
 @startuml h4_13_erd
-title Lược đồ quan hệ cơ sở dữ liệu (v3)
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true

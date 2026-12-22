@@ -1,5 +1,4 @@
 @startuml h4_7_tuan_tu_tao_phu_de
-title Biểu đồ tuần tự: Tạo phụ đề tự động
 skinparam shadowing false
 skinparam defaultFontName Arial
 skinparam monochrome true
